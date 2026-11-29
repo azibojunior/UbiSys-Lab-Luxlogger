@@ -1,8 +1,13 @@
-/* Author: kvl@eti.uni-siegen.de
- * Created on July 25, 2025, 11:18 AM
- */
+/*   
+Test of the logger module (logger.h / logger.c) on the starter project.
+*/
 
 #include "PIC24FStarter.h"
+#include "logger.h"                      // LOGGER TEST
+
+extern uint16_t _potADC;                 // LOGGER TEST: value read by ReadCTMU()
+
+#define LOG_EVERY 100                    // LOGGER TEST: loop passes between two entries
 
 void delay(unsigned int milliseconds) {
     T1CONbits.TCKPS = 0b11; // Prescale 1:256
@@ -46,13 +51,47 @@ int main(void) {
     ResetDevice();
     ClearDevice();
     int16_t aggr[5]; aggr[0]=aggr[1]=aggr[2]=aggr[3]=0;
+
+    // LOGGER TEST: setup
+    Logger_Init();                            // empty log
+    uint16_t logTimer = 0;                    // counts loop passes
+    uint16_t shownCount = 0xFFFF;             // entry count that is drawn on the screen
+    uint8_t fakeMinute = 0, fakeHour = 12;    // fake clock (the real clock follows later)
+    // LOGGER TEST: setup end
+
     while(1) { 
         ReadCTMU();  // fills _potADC and buttons
+
+        // LOGGER TEST: add one entry every LOG_EVERY passes
+        logTimer++;
+        if (logTimer >= LOG_EVERY) {
+            logTimer = 0;
+            Logger_AddEntry(22, 11, fakeHour, fakeMinute, _potADC);
+            fakeMinute += 10;                 // the fake clock advances 10 minutes per entry
+            if (fakeMinute >= 60) { fakeMinute = 0; fakeHour++; }
+            if (fakeHour >= 24) fakeHour = 0;
+        }
+        // LOGGER TEST: end
+
         SetColor(BLACK);  // erase old circle:
         drawCircle(x,y, 9);drawCircle(x,y, 8);drawCircle(x,y, 7);
         SetColor(WHITE);  // draw circle:
         x = 63 + aggr[1] - aggr[3]; y = 32 - aggr[0] + aggr[2];        
         drawCircle(x,y, 9);drawCircle(x,y, 8);drawCircle(x,y, 7);
+
+        // LOGGER TEST: show the number of stored entries as a line on the top row
+        // (one pixel per entry, full line = 128 entries or more).
+        // The circle never reaches the top row, so it does not erase the line.
+        uint16_t count = Logger_GetCount();
+        if (count != shownCount) {
+            shownCount = count;
+            SetColor(WHITE);
+            for (uint16_t i = 0; i < count && i < DISP_HOR_RESOLUTION; i++) {
+                PutPixel(i, 0);
+            }
+        }
+        // LOGGER TEST: end
+
         delay(timeout);
         for (uint8_t i=0; i<5; i++) {
             if (buttons[i]) aggr[i]++; else aggr[i]--;
@@ -60,6 +99,10 @@ int main(void) {
             if (i==0 || i==2) { if (aggr[i]>22) aggr[i]=22; }
             else { if (aggr[i]>54) aggr[i]=54; }
         }
+        SetRGBs(aggr[0]*4,aggr[1]*4,aggr[2]*4);
+    }
+    RGBTurnOffLED();
+}
         SetRGBs(aggr[0]*4,aggr[1]*4,aggr[2]*4);
     }
     RGBTurnOffLED();
