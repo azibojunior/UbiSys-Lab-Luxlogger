@@ -1,11 +1,21 @@
-/*   
-Test of the logger module (logger.h / logger.c) on the starter project.
-*/
+/* Test of the logger module (logger.h / logger.c) on the starter project.
+ *
+ * The circle demo of the course is unchanged. The additions are marked with
+ * "LOGGER TEST":
+ *   - every LOG_EVERY loop passes one entry (fake date and time, value of
+ *     the potentiometer input) is added to the log with Logger_AddEntry()
+ *   - the number of stored entries is drawn as a line on the top row of the
+ *     OLED (one pixel per entry), so the logging can be seen on the board
+ *
+ * Expected result on the board: the circle moves with the touch pads as
+ * before, and a thin line on the top row of the display gets longer with
+ * every new entry .
+ */
 
 #include "PIC24FStarter.h"
-#include "logger.h"                      // LOGGER TEST
+#include "logger.h"                      // LOGGER TEST: log module to be tested
 
-extern uint16_t _potADC;                 // LOGGER TEST: value read by ReadCTMU()
+extern uint16_t _potADC;                 // LOGGER TEST: value read by ReadCTMU() in TouchSense.c
 
 #define LOG_EVERY 100                    // LOGGER TEST: loop passes between two entries
 
@@ -53,9 +63,10 @@ int main(void) {
     int16_t aggr[5]; aggr[0]=aggr[1]=aggr[2]=aggr[3]=0;
 
     // LOGGER TEST: setup
-    Logger_Init();                            // empty log
-    uint16_t logTimer = 0;                    // counts loop passes
+    Logger_Init();                            // start with an empty log
+    uint16_t logTimer = 0;                    // counts loop passes since the last entry
     uint16_t shownCount = 0xFFFF;             // entry count that is drawn on the screen
+                                              // (0xFFFF = nothing drawn yet)
     uint8_t fakeMinute = 0, fakeHour = 12;    // fake clock (the real clock follows later)
     // LOGGER TEST: setup end
 
@@ -66,6 +77,7 @@ int main(void) {
         logTimer++;
         if (logTimer >= LOG_EVERY) {
             logTimer = 0;
+            // entry: day 22, month 11, fake time, value of the potentiometer input
             Logger_AddEntry(22, 11, fakeHour, fakeMinute, _potADC);
             fakeMinute += 10;                 // the fake clock advances 10 minutes per entry
             if (fakeMinute >= 60) { fakeMinute = 0; fakeHour++; }
@@ -83,7 +95,7 @@ int main(void) {
         // (one pixel per entry, full line = 128 entries or more).
         // The circle never reaches the top row, so it does not erase the line.
         uint16_t count = Logger_GetCount();
-        if (count != shownCount) {
+        if (count != shownCount) {            // redraw only when the count changed
             shownCount = count;
             SetColor(WHITE);
             for (uint16_t i = 0; i < count && i < DISP_HOR_RESOLUTION; i++) {
@@ -103,4 +115,3 @@ int main(void) {
     }
     RGBTurnOffLED();
 }
-       
