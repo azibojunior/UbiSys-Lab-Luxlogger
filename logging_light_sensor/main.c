@@ -103,7 +103,4 @@ int main(void) {
     }
     RGBTurnOffLED();
 }
-        SetRGBs(aggr[0]*4,aggr[1]*4,aggr[2]*4);
-    }
-    RGBTurnOffLED();
-}
+       
