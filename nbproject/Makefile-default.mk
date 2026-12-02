@@ -51,17 +51,17 @@ OBJECTDIR=build/${CND_CONF}/${IMAGE_TYPE}
 DISTDIR=dist/${CND_CONF}/${IMAGE_TYPE}
 
 # Source Files Quoted if spaced
-SOURCEFILES_QUOTED_IF_SPACED=lib/mla_usb/src/usb_host.c lib/mla_usb/src/usb_host_msd.c lib/mla_usb/src/usb_host_msd_scsi.c lib/mla_fileio/src/fileio.c SH1101A.c main.c TouchSense.c RGBLeds.c Storage.c Clock.c Sensor.c UI.c TextDisplay.c Font5x7.c config/usb_config.c
+SOURCEFILES_QUOTED_IF_SPACED=lib/mla_usb/src/usb_host.c lib/mla_usb/src/usb_host_msd.c lib/mla_usb/src/usb_host_msd_scsi.c lib/mla_fileio/src/fileio.c SH1101A.c main.c TouchSense.c RGBLeds.c Storage.c LuxCsv.c LuxFile.c Clock.c Sensor.c UI.c TextDisplay.c Font5x7.c config/usb_config.c
 
 # Object Files Quoted if spaced
-OBJECTFILES_QUOTED_IF_SPACED=${OBJECTDIR}/lib/mla_usb/src/usb_host.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd_scsi.o ${OBJECTDIR}/lib/mla_fileio/src/fileio.o ${OBJECTDIR}/SH1101A.o ${OBJECTDIR}/main.o ${OBJECTDIR}/TouchSense.o ${OBJECTDIR}/RGBLeds.o ${OBJECTDIR}/Storage.o ${OBJECTDIR}/Clock.o ${OBJECTDIR}/Sensor.o ${OBJECTDIR}/UI.o ${OBJECTDIR}/TextDisplay.o ${OBJECTDIR}/Font5x7.o ${OBJECTDIR}/config/usb_config.o
-POSSIBLE_DEPFILES=${OBJECTDIR}/lib/mla_usb/src/usb_host.o.d ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd.o.d ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd_scsi.o.d ${OBJECTDIR}/lib/mla_fileio/src/fileio.o.d ${OBJECTDIR}/SH1101A.o.d ${OBJECTDIR}/main.o.d ${OBJECTDIR}/TouchSense.o.d ${OBJECTDIR}/RGBLeds.o.d ${OBJECTDIR}/Storage.o.d ${OBJECTDIR}/Clock.o.d ${OBJECTDIR}/Sensor.o.d ${OBJECTDIR}/UI.o.d ${OBJECTDIR}/TextDisplay.o.d ${OBJECTDIR}/Font5x7.o.d ${OBJECTDIR}/config/usb_config.o.d
+OBJECTFILES_QUOTED_IF_SPACED=${OBJECTDIR}/lib/mla_usb/src/usb_host.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd_scsi.o ${OBJECTDIR}/lib/mla_fileio/src/fileio.o ${OBJECTDIR}/SH1101A.o ${OBJECTDIR}/main.o ${OBJECTDIR}/TouchSense.o ${OBJECTDIR}/RGBLeds.o ${OBJECTDIR}/Storage.o ${OBJECTDIR}/LuxCsv.o ${OBJECTDIR}/LuxFile.o ${OBJECTDIR}/Clock.o ${OBJECTDIR}/Sensor.o ${OBJECTDIR}/UI.o ${OBJECTDIR}/TextDisplay.o ${OBJECTDIR}/Font5x7.o ${OBJECTDIR}/config/usb_config.o
+POSSIBLE_DEPFILES=${OBJECTDIR}/lib/mla_usb/src/usb_host.o.d ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd.o.d ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd_scsi.o.d ${OBJECTDIR}/lib/mla_fileio/src/fileio.o.d ${OBJECTDIR}/SH1101A.o.d ${OBJECTDIR}/main.o.d ${OBJECTDIR}/TouchSense.o.d ${OBJECTDIR}/RGBLeds.o.d ${OBJECTDIR}/Storage.o.d ${OBJECTDIR}/LuxCsv.o.d ${OBJECTDIR}/LuxFile.o.d ${OBJECTDIR}/Clock.o.d ${OBJECTDIR}/Sensor.o.d ${OBJECTDIR}/UI.o.d ${OBJECTDIR}/TextDisplay.o.d ${OBJECTDIR}/Font5x7.o.d ${OBJECTDIR}/config/usb_config.o.d
 
 # Object Files
-OBJECTFILES=${OBJECTDIR}/lib/mla_usb/src/usb_host.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd_scsi.o ${OBJECTDIR}/lib/mla_fileio/src/fileio.o ${OBJECTDIR}/SH1101A.o ${OBJECTDIR}/main.o ${OBJECTDIR}/TouchSense.o ${OBJECTDIR}/RGBLeds.o ${OBJECTDIR}/Storage.o ${OBJECTDIR}/Clock.o ${OBJECTDIR}/Sensor.o ${OBJECTDIR}/UI.o ${OBJECTDIR}/TextDisplay.o ${OBJECTDIR}/Font5x7.o ${OBJECTDIR}/config/usb_config.o
+OBJECTFILES=${OBJECTDIR}/lib/mla_usb/src/usb_host.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd.o ${OBJECTDIR}/lib/mla_usb/src/usb_host_msd_scsi.o ${OBJECTDIR}/lib/mla_fileio/src/fileio.o ${OBJECTDIR}/SH1101A.o ${OBJECTDIR}/main.o ${OBJECTDIR}/TouchSense.o ${OBJECTDIR}/RGBLeds.o ${OBJECTDIR}/Storage.o ${OBJECTDIR}/LuxCsv.o ${OBJECTDIR}/LuxFile.o ${OBJECTDIR}/Clock.o ${OBJECTDIR}/Sensor.o ${OBJECTDIR}/UI.o ${OBJECTDIR}/TextDisplay.o ${OBJECTDIR}/Font5x7.o ${OBJECTDIR}/config/usb_config.o
 
 # Source Files
-SOURCEFILES=lib/mla_usb/src/usb_host.c lib/mla_usb/src/usb_host_msd.c lib/mla_usb/src/usb_host_msd_scsi.c lib/mla_fileio/src/fileio.c SH1101A.c main.c TouchSense.c RGBLeds.c Storage.c Clock.c Sensor.c UI.c TextDisplay.c Font5x7.c config/usb_config.c
+SOURCEFILES=lib/mla_usb/src/usb_host.c lib/mla_usb/src/usb_host_msd.c lib/mla_usb/src/usb_host_msd_scsi.c lib/mla_fileio/src/fileio.c SH1101A.c main.c TouchSense.c RGBLeds.c Storage.c LuxCsv.c LuxFile.c Clock.c Sensor.c UI.c TextDisplay.c Font5x7.c config/usb_config.c
 
 
 
@@ -142,6 +142,18 @@ ${OBJECTDIR}/Storage.o: Storage.c  .generated_files/flags/default/40151eee94ca9f
 	@${RM} ${OBJECTDIR}/Storage.o.d 
 	@${RM} ${OBJECTDIR}/Storage.o 
 	${MP_CC} $(MP_EXTRA_CC_PRE)  Storage.c  -o ${OBJECTDIR}/Storage.o  -c -mcpu=$(MP_PROCESSOR_OPTION)  -MP -MMD -MF "${OBJECTDIR}/Storage.o.d"      -g -D__DEBUG     -omf=elf -DXPRJ_default=$(CND_CONF)    $(COMPARISON_BUILD)  -O0 -I"config" -I"lib/mla_usb/inc" -I"lib/mla_fileio/inc" -msmart-io=1 -Wall -msfr-warn=off    -mdfp="${DFP_DIR}/xc16"
+	
+${OBJECTDIR}/LuxCsv.o: LuxCsv.c  .generated_files/flags/default/d271c97d0939c3d1bc3ab23da3e82569d218ed09 .generated_files/flags/default/da39a3ee5e6b4b0d3255bfef95601890afd80709
+	@${MKDIR} "${OBJECTDIR}" 
+	@${RM} ${OBJECTDIR}/LuxCsv.o.d 
+	@${RM} ${OBJECTDIR}/LuxCsv.o 
+	${MP_CC} $(MP_EXTRA_CC_PRE)  LuxCsv.c  -o ${OBJECTDIR}/LuxCsv.o  -c -mcpu=$(MP_PROCESSOR_OPTION)  -MP -MMD -MF "${OBJECTDIR}/LuxCsv.o.d"      -g -D__DEBUG     -omf=elf -DXPRJ_default=$(CND_CONF)    $(COMPARISON_BUILD)  -O0 -I"config" -I"lib/mla_usb/inc" -I"lib/mla_fileio/inc" -msmart-io=1 -Wall -msfr-warn=off    -mdfp="${DFP_DIR}/xc16"
+	
+${OBJECTDIR}/LuxFile.o: LuxFile.c  .generated_files/flags/default/7bee0011d91b1602d6f6dc37ade69fa2088f3aec .generated_files/flags/default/da39a3ee5e6b4b0d3255bfef95601890afd80709
+	@${MKDIR} "${OBJECTDIR}" 
+	@${RM} ${OBJECTDIR}/LuxFile.o.d 
+	@${RM} ${OBJECTDIR}/LuxFile.o 
+	${MP_CC} $(MP_EXTRA_CC_PRE)  LuxFile.c  -o ${OBJECTDIR}/LuxFile.o  -c -mcpu=$(MP_PROCESSOR_OPTION)  -MP -MMD -MF "${OBJECTDIR}/LuxFile.o.d"      -g -D__DEBUG     -omf=elf -DXPRJ_default=$(CND_CONF)    $(COMPARISON_BUILD)  -O0 -I"config" -I"lib/mla_usb/inc" -I"lib/mla_fileio/inc" -msmart-io=1 -Wall -msfr-warn=off    -mdfp="${DFP_DIR}/xc16"
 	
 ${OBJECTDIR}/Clock.o: Clock.c  .generated_files/flags/default/d703c73e9b4d4e6a4c622e1113fd545f7e46bc39 .generated_files/flags/default/da39a3ee5e6b4b0d3255bfef95601890afd80709
 	@${MKDIR} "${OBJECTDIR}" 
@@ -233,6 +245,18 @@ ${OBJECTDIR}/Storage.o: Storage.c  .generated_files/flags/default/ecc3833ed08edb
 	@${RM} ${OBJECTDIR}/Storage.o.d 
 	@${RM} ${OBJECTDIR}/Storage.o 
 	${MP_CC} $(MP_EXTRA_CC_PRE)  Storage.c  -o ${OBJECTDIR}/Storage.o  -c -mcpu=$(MP_PROCESSOR_OPTION)  -MP -MMD -MF "${OBJECTDIR}/Storage.o.d"        -g -omf=elf -DXPRJ_default=$(CND_CONF)    $(COMPARISON_BUILD)  -O0 -I"config" -I"lib/mla_usb/inc" -I"lib/mla_fileio/inc" -msmart-io=1 -Wall -msfr-warn=off    -mdfp="${DFP_DIR}/xc16"
+	
+${OBJECTDIR}/LuxCsv.o: LuxCsv.c  .generated_files/flags/default/75c6db46c67c2439896c4f1195fb7da89b8fe87 .generated_files/flags/default/da39a3ee5e6b4b0d3255bfef95601890afd80709
+	@${MKDIR} "${OBJECTDIR}" 
+	@${RM} ${OBJECTDIR}/LuxCsv.o.d 
+	@${RM} ${OBJECTDIR}/LuxCsv.o 
+	${MP_CC} $(MP_EXTRA_CC_PRE)  LuxCsv.c  -o ${OBJECTDIR}/LuxCsv.o  -c -mcpu=$(MP_PROCESSOR_OPTION)  -MP -MMD -MF "${OBJECTDIR}/LuxCsv.o.d"        -g -omf=elf -DXPRJ_default=$(CND_CONF)    $(COMPARISON_BUILD)  -O0 -I"config" -I"lib/mla_usb/inc" -I"lib/mla_fileio/inc" -msmart-io=1 -Wall -msfr-warn=off    -mdfp="${DFP_DIR}/xc16"
+	
+${OBJECTDIR}/LuxFile.o: LuxFile.c  .generated_files/flags/default/fd103a6e7c1ed525b42644577d9c06e0e783be24 .generated_files/flags/default/da39a3ee5e6b4b0d3255bfef95601890afd80709
+	@${MKDIR} "${OBJECTDIR}" 
+	@${RM} ${OBJECTDIR}/LuxFile.o.d 
+	@${RM} ${OBJECTDIR}/LuxFile.o 
+	${MP_CC} $(MP_EXTRA_CC_PRE)  LuxFile.c  -o ${OBJECTDIR}/LuxFile.o  -c -mcpu=$(MP_PROCESSOR_OPTION)  -MP -MMD -MF "${OBJECTDIR}/LuxFile.o.d"        -g -omf=elf -DXPRJ_default=$(CND_CONF)    $(COMPARISON_BUILD)  -O0 -I"config" -I"lib/mla_usb/inc" -I"lib/mla_fileio/inc" -msmart-io=1 -Wall -msfr-warn=off    -mdfp="${DFP_DIR}/xc16"
 	
 ${OBJECTDIR}/Clock.o: Clock.c  .generated_files/flags/default/88a66552292d331a36a302dbbce5b73a143ddd0a .generated_files/flags/default/da39a3ee5e6b4b0d3255bfef95601890afd80709
 	@${MKDIR} "${OBJECTDIR}" 

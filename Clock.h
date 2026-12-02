@@ -8,8 +8,8 @@
  * Stub behaviour: starts at CLOCK_STUB_START (2026-01-01 00:00:00) at power-up
  * and counts real seconds using Timer4/5 as one 32-bit timer (no interrupt).
  * The time is lost on every reset. CLOCK_STUB_SPEEDUP lets the stub run faster
- * than real time, e.g. 60 = one simulated minute per second (useful in week 2
- * to produce a full day of log data in 24 minutes).
+ * than real time: 60 = one simulated minute per second, so a full day of log
+ * data is produced in 24 minutes (build with tools\build.ps1 -FastClock).
  *
  * Hardware resources used by the stub: Timer4 + Timer5.
  */

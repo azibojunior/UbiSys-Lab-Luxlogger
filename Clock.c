@@ -5,7 +5,12 @@
 #include <xc.h>
 #include "Clock.h"
 
-#define CLOCK_STUB_SPEEDUP      1u          // 1 = real time, 60 = 1 min per second
+// 1 = real time, 60 = one simulated minute per second (a day in 24 minutes).
+// Set from outside for the fast test: tools\build.ps1 -FastClock passes
+// -DCLOCK_STUB_SPEEDUP=60 to the compiler, so no source file has to change.
+#ifndef CLOCK_STUB_SPEEDUP
+#define CLOCK_STUB_SPEEDUP      1u
+#endif
 #define TIMER_TICKS_PER_SECOND  62500ul     // FCY 16 MHz / prescaler 256
 #define SECONDS_PER_DAY         86400ul
 

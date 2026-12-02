@@ -5,37 +5,38 @@
  *                            ->  lib/mla_usb  usb_host_msd*.c    (mass storage, SCSI)
  *                            ->  lib/mla_fileio fileio.c         (FAT12/16/32)
  *                            ->  this file                       (logger logic)
+ *                                LuxFile.c                       (append to day files)
+ *                                LuxCsv.c                        (file names, line format)
  *
  * State machine in Storage_Tasks():
  *   NO_STICK --(stick enumerated + media ready)--> mount --ok--> READY
  *                                                       \--fail--> ERROR
+ *   READY --(stick full / STORAGE_MAX_FILE_ERRORS failed writes)--> ERROR
  *   READY / ERROR --(stick removed)--> NO_STICK
  * A failed mount is not retried while the same stick stays plugged in, so a
  * broken stick does not trigger endless mount attempts.
  */
 #include <xc.h>
 #include <stddef.h>
+#include <string.h>
 #include "Storage.h"
 #include "Clock.h"
+#include "LuxFile.h"
 #include "usb_config.h"
 #include "usb.h"
 #include "usb_host_msd.h"
 #include "usb_host_msd_scsi.h"
 #include "fileio.h"
 
-// Week 1 self test: append one line to TEST.TXT after every successful mount.
-// Set to 0 as soon as Storage_Append() works (week 2): the finished logger
-// should not leave test files on the user's stick.
-#define STORAGE_SELFTEST_ON_MOUNT   1
-
 #define STORAGE_DRIVE_ID            'A'
-#define SELFTEST_FILE_NAME          "TEST.TXT"
 
 // Function table that connects FILEIO to the USB mass storage driver.
 // The casts are needed because the SCSI functions take "uint8_t *address"
 // and return uint8_t, while FILEIO expects "void *" and bool. Both use the
 // same registers on the PIC24, and the SCSI functions only return 0/1 here
 // (this is also how the Microchip demos connect the two libraries).
+// Note: USBHostMSDSCSIWriteProtectState() always reports "not protected", so
+// a write-protected stick only shows up as a failed write.
 static const FILEIO_DRIVE_CONFIG usbDrive =
 {
     (FILEIO_DRIVER_IOInitialize)NULL,
@@ -53,32 +54,12 @@ static volatile uint8_t usbDeviceAddress = 0;
 
 static StorageState state = STORAGE_NO_STICK;
 static bool         mounted = false;
+static uint8_t      consecutiveFileErrors = 0;
 static StorageInfo  info;
 
 // ---------------------------------------------------------------------------
-// Small helpers (no printf: keeps the code independent of the C library,
-// which differs between XC16 and XC-DSC)
+// Helpers
 // ---------------------------------------------------------------------------
-
-// Writes value with exactly "digits" digits (leading zeros) to dst.
-// Returns a pointer behind the last written character.
-static char *PutUInt(char *dst, uint16_t value, uint8_t digits)
-{
-    for (int8_t i = (int8_t)digits - 1; i >= 0; i--) {
-        dst[i] = (char)('0' + (value % 10u));
-        value /= 10u;
-    }
-    return dst + digits;
-}
-
-static char *PutText(char *dst, const char *text)
-{
-    while (*text) {
-        *dst++ = *text++;
-    }
-    return dst;
-}
-
 static void SetError(StorageError error, uint8_t fileioError)
 {
     info.lastError   = error;
@@ -111,51 +92,22 @@ static void Storage_TimestampGet(FILEIO_TIMESTAMP *timestamp)
     timestamp->timeMs                    = (uint8_t)((now.second % 2u) * 100u); // 10 ms units
 }
 
-// ---------------------------------------------------------------------------
-// Week 1 self test
-// ---------------------------------------------------------------------------
-#if STORAGE_SELFTEST_ON_MOUNT
-// Appends e.g. "LuxLogger self test #3, FAT32, 2026-01-01 00:00:42\r\n" to TEST.TXT.
-static bool WriteSelfTestLine(void)
+// Records why a file operation failed and decides whether the stick is
+// still usable.
+static void HandleFileError(FILEIO_ERROR_TYPE error)
 {
-    char line[64];
-    char *p = line;
-    DateTime now;
-    Clock_Now(&now);
-
-    p = PutText(p, "LuxLogger self test #");
-    p = PutUInt(p, info.mountCount, 5);
-    p = PutText(p, ", FAT");
-    p = PutUInt(p, info.fatType, 2);
-    p = PutText(p, ", ");
-    p = PutUInt(p, now.date.year, 4);  *p++ = '-';
-    p = PutUInt(p, now.date.month, 2); *p++ = '-';
-    p = PutUInt(p, now.date.day, 2);   *p++ = ' ';
-    p = PutUInt(p, now.hour, 2);       *p++ = ':';
-    p = PutUInt(p, now.minute, 2);     *p++ = ':';
-    p = PutUInt(p, now.second, 2);
-    p = PutText(p, "\r\n");
-    size_t length = (size_t)(p - line);
-
-    FILEIO_OBJECT file;
-    if (FILEIO_Open(&file, SELFTEST_FILE_NAME,
-                    FILEIO_OPEN_WRITE | FILEIO_OPEN_CREATE | FILEIO_OPEN_APPEND)
-            != FILEIO_RESULT_SUCCESS) {
-        SetError(STORAGE_ERR_FILE, (uint8_t)FILEIO_ErrorGet(STORAGE_DRIVE_ID));
-        return false;
+    if (error == FILEIO_ERROR_DRIVE_FULL || error == FILEIO_ERROR_DIR_FULL) {
+        // Retrying cannot help: the user has to free space or change the stick.
+        SetError(STORAGE_ERR_STICK_FULL, (uint8_t)error);
+        state = STORAGE_ERROR;
+        return;
     }
 
-    size_t written = FILEIO_Write(line, 1, length, &file);
-    // Always close: only a closed file has its size stored in the directory.
-    int closeResult = FILEIO_Close(&file);
-
-    if ((written != length) || (closeResult != FILEIO_RESULT_SUCCESS)) {
-        SetError(STORAGE_ERR_FILE, (uint8_t)FILEIO_ErrorGet(STORAGE_DRIVE_ID));
-        return false;
+    SetError(STORAGE_ERR_FILE, (uint8_t)error);
+    if (++consecutiveFileErrors >= STORAGE_MAX_FILE_ERRORS) {
+        state = STORAGE_ERROR;
     }
-    return true;
 }
-#endif
 
 // ---------------------------------------------------------------------------
 // Mounting
@@ -171,6 +123,7 @@ static void TryMount(void)
     }
 
     mounted = true;
+    consecutiveFileErrors = 0;
     info.mountCount++;
     SetError(STORAGE_ERR_NONE, 0);
 
@@ -181,14 +134,6 @@ static void TryMount(void)
         default:                            info.fatType = 0;  break;
     }
     state = STORAGE_READY;
-
-#if STORAGE_SELFTEST_ON_MOUNT
-    if (WriteSelfTestLine()) {
-        info.selfTestOk++;
-    } else {
-        state = STORAGE_ERROR;      // e.g. write-protected or full stick
-    }
-#endif
 }
 
 static void Unmount(void)
@@ -207,14 +152,11 @@ static void Unmount(void)
 // ---------------------------------------------------------------------------
 void Storage_Init(void)
 {
-    info.state       = STORAGE_NO_STICK;
-    info.lastError   = STORAGE_ERR_NONE;
-    info.fileioError = 0;
-    info.fatType     = 0;
-    info.mountCount  = 0;
-    info.selfTestOk  = 0;
+    memset(&info, 0, sizeof(info));
+    info.state = STORAGE_NO_STICK;
     state   = STORAGE_NO_STICK;
     mounted = false;
+    consecutiveFileErrors = 0;
     usbDeviceAddress = 0;
 
     FILEIO_Initialize();
@@ -258,18 +200,41 @@ void Storage_GetInfo(StorageInfo *out)
     }
 }
 
-// --- Planned API, not implemented yet (see Storage.h) ----------------------
 bool Storage_Append(const LuxSample *s)
 {
-    (void)s;
-    return false;   // TODO week 2: write "HH:MM,LLLLLL\r\n" to YYYYMMDD.CSV
+    if (s == NULL || !LuxCsv_IsValidSample(s)) {
+        // A caller bug, not a stick problem: the state stays as it is.
+        SetError(STORAGE_ERR_INVALID_SAMPLE, 0);
+        info.samplesMissed++;
+        return false;
+    }
+    if (state != STORAGE_READY) {
+        info.samplesMissed++;       // not kept anywhere yet (no RAM buffer)
+        return false;
+    }
+
+    // A new day automatically gets a new file: the name comes from the date
+    // of the sample (see LuxFile.c).
+    FILEIO_ERROR_TYPE error = LuxFile_Append(STORAGE_DRIVE_ID, s);
+    if (error != FILEIO_ERROR_NONE) {
+        HandleFileError(error);
+        info.samplesMissed++;
+        return false;
+    }
+
+    consecutiveFileErrors = 0;
+    info.samplesSaved++;
+    LuxCsv_FileName(&s->date, info.lastFile);
+    SetError(STORAGE_ERR_NONE, 0);
+    return true;
 }
 
+// --- Planned API, not implemented yet (see Storage.h) ----------------------
 uint8_t Storage_ListDays(Date *days, uint8_t max)
 {
     (void)days;
     (void)max;
-    return 0;       // TODO week 3: search *.CSV in the root directory
+    return 0;       // TODO: search *.CSV in the root directory
 }
 
 bool Storage_LoadDay(Date d, uint16_t lux[MINUTES_PER_DAY])
@@ -278,7 +243,7 @@ bool Storage_LoadDay(Date d, uint16_t lux[MINUTES_PER_DAY])
     for (uint16_t i = 0; i < MINUTES_PER_DAY; i++) {
         lux[i] = LUX_NONE;
     }
-    return false;   // TODO week 3: parse YYYYMMDD.CSV
+    return false;   // TODO: parse YYYYMMDD.CSV
 }
 
 // ---------------------------------------------------------------------------

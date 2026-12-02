@@ -3,8 +3,9 @@
  * Based on main.c of pic24fStarter by kvl@eti.uni-siegen.de (July 2025):
  * delay() is unchanged, the circle demo was replaced by the module calls.
  *
- * Current state (week 1 of part B): the loop runs the USB stack and the stub
- * status screen. Logging one sample per minute is part A's next step (see TODO).
+ * Current state: the loop runs the USB stack, the stub status screen and a
+ * minimal logging step (one sample per minute) so the USB part can be tested.
+ * Part A replaces LogSampleEveryMinute() with the real logger.
  */
 
 #include "PIC24FStarter.h"      // only here: contains the #pragma config lines
@@ -27,6 +28,35 @@ void delay(unsigned int milliseconds) {
     T1CONbits.TON = 0; // Turn off Timer1
 }
 
+// PLACEHOLDER for part A's logger: stores one sample whenever a new minute
+// has started. The first sample is taken right after power-up. If the loop
+// is ever slower than one minute (only possible with the fast test clock),
+// the skipped minutes simply have no value.
+static void LogSampleEveryMinute(void) {
+    static bool     started = false;
+    static Date     lastDate;
+    static uint8_t  lastHour, lastMinute;
+
+    DateTime now;
+    Clock_Now(&now);
+    if (started && now.minute == lastMinute && now.hour == lastHour
+            && now.date.day == lastDate.day && now.date.month == lastDate.month
+            && now.date.year == lastDate.year) {
+        return;                     // still the same minute
+    }
+    started    = true;
+    lastDate   = now.date;
+    lastHour   = now.hour;
+    lastMinute = now.minute;
+
+    LuxSample sample;
+    sample.date   = now.date;
+    sample.hour   = now.hour;
+    sample.minute = now.minute;
+    sample.lux    = Sensor_ReadLux();
+    Storage_Append(&sample);        // false = not saved, counted in StorageInfo
+}
+
 int main(void) {
     INIT_CLOCK();       // 96 MHz PLL: also provides the 48 MHz USB clock
     CTMUInit();         // touch pads + potentiometer
@@ -42,11 +72,8 @@ int main(void) {
     while (1) {
         ReadCTMU();         // touch buttons[] and potentiometer _potADC
         Storage_Tasks();    // USB host stack: must run in every pass
+        LogSampleEveryMinute();
         UI_Update();
-
-        // TODO (A): once per minute build a LuxSample from Clock_Now() and
-        // Sensor_ReadLux() and pass it to Storage_Append() (works from week 2).
-
         delay(10);          // same loop pace as the original demo (touch filter)
     }
 }

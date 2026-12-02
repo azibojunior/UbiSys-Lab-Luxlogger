@@ -10,6 +10,8 @@
       <itemPath>RGBLeds.h</itemPath>
       <itemPath>LuxLogger.h</itemPath>
       <itemPath>Storage.h</itemPath>
+      <itemPath>LuxCsv.h</itemPath>
+      <itemPath>LuxFile.h</itemPath>
       <itemPath>Clock.h</itemPath>
       <itemPath>Sensor.h</itemPath>
       <itemPath>UI.h</itemPath>
@@ -45,6 +47,8 @@
       <itemPath>TouchSense.c</itemPath>
       <itemPath>RGBLeds.c</itemPath>
       <itemPath>Storage.c</itemPath>
+      <itemPath>LuxCsv.c</itemPath>
+      <itemPath>LuxFile.c</itemPath>
       <itemPath>Clock.c</itemPath>
       <itemPath>Sensor.c</itemPath>
       <itemPath>UI.c</itemPath>

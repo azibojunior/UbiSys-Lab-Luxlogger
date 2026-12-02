@@ -3,14 +3,16 @@
  * >>> STUB <<<  See UI.h. Replace this file with the real user interface.
  *
  * Screen layout of the stub (text rows 0..7):
- *   0  LUX LOGGER   UI STUB
+ *   0  LUX LOGGER   UI STUB      (or "LUX LOGGER FAST CLOCK" in the fast test)
  *   2  USB: <state>
  *   3  <last error, if any>
- *   4  Mounts <n>  Test <n>
+ *   4  Saved <n> Miss <n>        samples written / not written to the stick
+ *   5  File <name of the last written file>
  *   6  Lux <value> (pot)
  *   7  <date> <time>
  */
 #include <stddef.h>
+#include <string.h>
 #include "UI.h"
 #include "TextDisplay.h"
 #include "SH1101A.h"
@@ -22,11 +24,20 @@
 #define LED_LEVEL   40      // 0..255, kept low so the LED does not dazzle
 #define LINE_BUFFER 32      // longer than a row (21): Text_PrintLine() cuts off
 
+// CLOCK_STUB_SPEEDUP is only visible here when it is passed to the compiler
+// (tools\build.ps1 -FastClock). Then the clock runs 60 times faster and the
+// time row is redrawn once per simulated minute instead of every second.
+#if defined(CLOCK_STUB_SPEEDUP) && (CLOCK_STUB_SPEEDUP > 1)
+#define FAST_CLOCK  1
+#else
+#define FAST_CLOCK  0
+#endif
+
 static StorageInfo shownInfo;
-static uint8_t     shownSecond = 0xFF;
+static uint8_t     shownTimeKey = 0xFF;
 static bool        infoValid = false;
 
-// --- small text helpers (no printf, see Storage.c) ---------------------------
+// --- small text helpers (no printf, see LuxCsv.c) ----------------------------
 static char *PutUInt(char *dst, uint16_t value, uint8_t digits)
 {
     for (int8_t i = (int8_t)digits - 1; i >= 0; i--) {
@@ -54,6 +65,8 @@ static const char *ErrorText(StorageError error)
         case STORAGE_ERR_USB_OTHER:          return "ERR USB";
         case STORAGE_ERR_MOUNT:              return "ERR MOUNT FILEIO";
         case STORAGE_ERR_FILE:               return "ERR FILE FILEIO";
+        case STORAGE_ERR_STICK_FULL:         return "ERR STICK FULL";
+        case STORAGE_ERR_INVALID_SAMPLE:     return "ERR BAD SAMPLE";
     }
     return "ERR ?";
 }
@@ -80,12 +93,17 @@ static void DrawStorage(const StorageInfo *s)
     *p = '\0';
     Text_PrintLine(3, line);
 
-    p = PutText(line, "Mounts ");
-    p = PutUInt(p, s->mountCount, 3);
-    p = PutText(p, "  Test ");
-    p = PutUInt(p, s->selfTestOk, 3);
+    p = PutText(line, "Saved ");
+    p = PutUInt(p, s->samplesSaved, 5);
+    p = PutText(p, " Miss ");
+    p = PutUInt(p, s->samplesMissed, 4);
     *p = '\0';
     Text_PrintLine(4, line);
+
+    p = PutText(line, "File ");
+    p = PutText(p, (s->lastFile[0] != '\0') ? s->lastFile : "-");
+    *p = '\0';
+    Text_PrintLine(5, line);
 }
 
 static void DrawLuxAndTime(const DateTime *now, uint16_t lux)
@@ -122,7 +140,9 @@ static bool SameInfo(const StorageInfo *a, const StorageInfo *b)
 {
     return a->state == b->state && a->lastError == b->lastError
         && a->fileioError == b->fileioError && a->fatType == b->fatType
-        && a->mountCount == b->mountCount && a->selfTestOk == b->selfTestOk;
+        && a->mountCount == b->mountCount && a->samplesSaved == b->samplesSaved
+        && a->samplesMissed == b->samplesMissed
+        && strncmp(a->lastFile, b->lastFile, sizeof(a->lastFile)) == 0;
 }
 
 void UI_Init(void)
@@ -130,9 +150,13 @@ void UI_Init(void)
     SetColor(BLACK);
     ClearDevice();
     SetColor(WHITE);
+#if FAST_CLOCK
+    Text_PrintLine(0, "LUX LOGGER FAST CLOCK");
+#else
     Text_PrintLine(0, "LUX LOGGER   UI STUB");
+#endif
     infoValid = false;
-    shownSecond = 0xFF;
+    shownTimeKey = 0xFF;
 }
 
 void UI_Update(void)
@@ -146,11 +170,13 @@ void UI_Update(void)
         infoValid = true;
     }
 
-    // Lux and time: at most once per second (drawing a row takes ~10-20 ms).
+    // Lux and time: drawing a row takes ~10-20 ms, so only on change of the
+    // second (fast test: of the simulated minute, which is one real second).
     DateTime now;
     Clock_Now(&now);
-    if (now.second != shownSecond) {
+    uint8_t timeKey = FAST_CLOCK ? now.minute : now.second;
+    if (timeKey != shownTimeKey) {
         DrawLuxAndTime(&now, Sensor_ReadLux());
-        shownSecond = now.second;
+        shownTimeKey = timeKey;
     }
 }

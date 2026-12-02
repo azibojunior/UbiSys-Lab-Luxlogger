@@ -26,7 +26,7 @@
 
 // Left enabled on purpose:
 //  - Writing (FILEIO_CONFIG_WRITE_DISABLE not set).
-//  - File search (FILEIO_CONFIG_SEARCH_DISABLE not set): needed in week 3
+//  - File search (FILEIO_CONFIG_SEARCH_DISABLE not set): needed
 //    for Storage_ListDays().
 //  - Separate buffers for FAT and data (FILEIO_CONFIG_MULTIPLE_BUFFER_MODE_DISABLE
 //    not set): costs 512 bytes of RAM, saves many sector reads when appending.
