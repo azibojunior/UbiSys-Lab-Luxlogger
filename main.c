@@ -1,11 +1,16 @@
-/* main.c - lux logger main loop (owner: part A, integration)
+/* main.c - lux logger main loop (integration)
  *
  * Based on main.c of pic24fStarter by kvl@eti.uni-siegen.de (July 2025):
  * delay() is unchanged, the circle demo was replaced by the module calls.
  *
- * Current state: the loop runs the USB stack, the stub status screen and a
- * minimal logging step (one sample per minute) so the USB part can be tested.
- * Part A replaces LogSampleEveryMinute() with the real logger.
+ * Integration branch: Lopez's main.c from saving_to_USB (2 December), with
+ * three additions so that all three parts run in one program:
+ *   1. Stack_Paint() as the very first line (the stack meter, StackCheck.c)
+ *   2. Logger_Init(): Mehmet's RAM log (logger.c/h from logging_light_sensor)
+ *   3. Logger_AddEntry() in LogSampleEveryMinute(): every sample goes into
+ *      Mehmet's log in RAM and, as before, to Storage_Append() for the stick.
+ * The clock is still Lopez's stub (Clock.c): it starts at 1 January 2026,
+ * 00:00, after every power-up.
  */
 
 #include "PIC24FStarter.h"      // only here: contains the #pragma config lines
@@ -14,6 +19,8 @@
 #include "Sensor.h"
 #include "Storage.h"
 #include "UI.h"
+#include "logger.h"             // Mehmet's RAM log
+#include "StackCheck.h"         // the stack meter
 
 void delay(unsigned int milliseconds) {
     T1CONbits.TCKPS = 0b11; // Prescale 1:256
@@ -28,10 +35,10 @@ void delay(unsigned int milliseconds) {
     T1CONbits.TON = 0; // Turn off Timer1
 }
 
-// PLACEHOLDER for part A's logger: stores one sample whenever a new minute
-// has started. The first sample is taken right after power-up. If the loop
-// is ever slower than one minute (only possible with the fast test clock),
-// the skipped minutes simply have no value.
+// Lopez's logging step: one sample whenever a new minute has started. The
+// first sample is taken right after power-up. If the loop is ever slower than
+// one minute (only possible with the fast test clock), the skipped minutes
+// simply have no value.
 static void LogSampleEveryMinute(void) {
     static bool     started = false;
     static Date     lastDate;
@@ -54,16 +61,21 @@ static void LogSampleEveryMinute(void) {
     sample.hour   = now.hour;
     sample.minute = now.minute;
     sample.lux    = Sensor_ReadLux();
-    Storage_Append(&sample);        // false = not saved, counted in StorageInfo
+    Logger_AddEntry(now.date.day, now.date.month,
+                    now.hour, now.minute, sample.lux);   // RAM log (Mehmet)
+    Storage_Append(&sample);        // USB stick (Lopez): false = not saved, counted in StorageInfo
 }
 
 int main(void) {
+    Stack_Paint();      // FIRST: mark the free stack while no interrupt is on
+
     INIT_CLOCK();       // 96 MHz PLL: also provides the 48 MHz USB clock
     CTMUInit();         // touch pads + potentiometer
     RGBMapColorPins();
     RGBTurnOnLED();
     ResetDevice();      // OLED
 
+    Logger_Init();      // Mehmet's log in RAM: empty
     Clock_Init();       // before Storage_Init(): files get time stamps
     Sensor_Init();
     UI_Init();

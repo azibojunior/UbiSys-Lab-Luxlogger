@@ -24,7 +24,7 @@ CLEAN_SUBPROJECTS=${CLEAN_SUBPROJECTS_${SUBPROJECTS}}
 
 
 # Project Name
-PROJECTNAME=LuxLogger
+PROJECTNAME=UbiSys-Lab-Luxlogger-intergration
 
 # Active Configuration
 DEFAULTCONF=default

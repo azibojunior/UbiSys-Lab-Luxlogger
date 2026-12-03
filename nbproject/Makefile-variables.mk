@@ -6,5 +6,5 @@
 CND_BASEDIR=`pwd`
 # default configuration
 CND_ARTIFACT_DIR_default=dist/default/production
-CND_ARTIFACT_NAME_default=LuxLogger.production.hex
-CND_ARTIFACT_PATH_default=dist/default/production/LuxLogger.production.hex
+CND_ARTIFACT_NAME_default=UbiSys-Lab-Luxlogger-intergration.production.hex
+CND_ARTIFACT_PATH_default=dist/default/production/UbiSys-Lab-Luxlogger-intergration.production.hex

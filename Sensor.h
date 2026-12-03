@@ -1,13 +1,11 @@
-/* Sensor.h - light sensor (part A)
+/* Sensor.h - light sensor (logging of the light sensor, Mehmet)
  *
- * >>> STUB <<<  Placeholder written by part B so the rest of the system can
- * be developed before the real sensor is connected. Part A replaces Sensor.c
- * with the real driver but should keep this interface.
- *
- * Stub behaviour: uses the potentiometer as a fake light sensor.
- * 0..1023 from the ADC is scaled to 0..65472 "lux".
- * Precondition: ReadCTMU() is called regularly in the main loop, because it
- * also reads the potentiometer into _potADC (see TouchSense.c).
+ * Interface written by Lopez for the team project. Integration branch:
+ * Sensor_ReadLux() returns the raw ADC value 0..1023 (higher = brighter; the
+ * knob and the light sensor both change it). The conversion to real lux
+ * (data sheet) is still open.
+ * Precondition: ReadCTMU() is called in every pass of the main loop, because
+ * it also reads AN0 into _potADC (see TouchSense.c).
  */
 #ifndef SENSOR_H
 #define SENSOR_H
@@ -15,6 +13,6 @@
 #include "LuxLogger.h"
 
 void     Sensor_Init(void);
-uint16_t Sensor_ReadLux(void);  // 0..LUX_MAX, never LUX_NONE
+uint16_t Sensor_ReadLux(void);  // raw 0..1023 for now; never LUX_NONE
 
 #endif // SENSOR_H
