@@ -1,117 +1,142 @@
-/* Test of the logger module (logger.h / logger.c) on the starter project.
+/* Author: kvl@eti.uni-siegen.de
+ * Created on July 25, 2025, 11:18 AM
  *
- * The circle demo of the course is unchanged. The additions are marked with
- * "LOGGER TEST":
- *   - every LOG_EVERY loop passes one entry (fake date and time, value of
- *     the potentiometer input) is added to the log with Logger_AddEntry()
- *   - the number of stored entries is drawn as a line on the top row of the
- *     OLED (one pixel per entry), so the logging can be seen on the board
+ * Test of the lux module (lux.h / lux.c) and the logger module
+ * (logger.h / logger.c) on the starter project.
  *
- * Expected result on the board: the circle moves with the touch pads as
- * before, and a thin line on the top row of the display gets longer with
- * every new entry .
+ * The circle demo of the course was removed. delay() is from the course.
+ * The test uses only the drivers of the starter project, no other module.
+ *
+ * What the test does:
+ *   - the light sensor value (_potADC) is converted to lux with AdcToLux()
+ *   - every LOG_EVERY loop passes one entry (fake date and time, lux value)
+ *     is stored with Logger_AddEntry() and read back with Logger_GetEntry()
+ *
+ * What to see on the OLED (rows in pixels from the top):
+ *   row 0       line = number of stored entries (1 pixel per entry)
+ *   rows 6-9    bar  = current lux value (full width = BAR_FULL_LUX)
+ *   rows 12-13  line = shown only while the sensor is saturated
+ *   rows 16-19  block at the left = last entry was read back correctly
+ *
+ * Test steps:
+ *   1. cover the sensor: the bar gets very short
+ *   2. add light: the bar grows, the saturation line appears at the ceiling
+ *   3. wait: the line on row 0 grows with every new entry
  */
 
 #include "PIC24FStarter.h"
-#include "logger.h"                      // LOGGER TEST: log module to be tested
+#include "logger.h"
+#include "lux.h"
 
-extern uint16_t _potADC;                 // LOGGER TEST: value read by ReadCTMU() in TouchSense.c
+extern uint16_t _potADC;        // sensor value, updated by ReadCTMU() in TouchSense.c
 
-#define LOG_EVERY 100                    // LOGGER TEST: loop passes between two entries
+#define LOG_EVERY    20         // loop passes between two log entries
+#define BAR_FULL_LUX 700        // lux value that fills the whole bar
+                                // (set it to the highest lux value of the calibration)
 
+// Waits for the given number of milliseconds using Timer1.
 void delay(unsigned int milliseconds) {
     T1CONbits.TCKPS = 0b11; // Prescale 1:256
-    PR1 = 47; TMR1 = 0; // Reset timer counter
-    T1CONbits.TON = 1; // Turn on Timer1
+    PR1 = 47; TMR1 = 0;     // Reset timer counter
+    T1CONbits.TON = 1;      // Turn on Timer1
     unsigned int count = 0;
     while (count < milliseconds) {
         while (!IFS0bits.T1IF); // Wait for Timer1 interrupt flag
-        IFS0bits.T1IF = 0; // Clear Timer1 interrupt flag
+        IFS0bits.T1IF = 0;      // Clear Timer1 interrupt flag
         count++;
     }
-    T1CONbits.TON = 0; // Turn off Timer1
+    T1CONbits.TON = 0;      // Turn off Timer1
 }
 
-// helper function for drawing a circle
-void plotPoints(uint8_t xctr, uint8_t yctr, uint8_t x, uint8_t y) {
-    PutPixel(xctr + x, yctr + y ); PutPixel(xctr - x, yctr + y );
-    PutPixel(xctr + x, yctr - y ); PutPixel(xctr - x, yctr - y );
-    PutPixel(xctr + y, yctr + x ); PutPixel(xctr - y, yctr + x );
-    PutPixel(xctr + y, yctr - x ); PutPixel(xctr - y, yctr - x );
-}
-// draw a circle at (x,y) with radius r
-void drawCircle(uint8_t x1, uint8_t y1, uint8_t r) {
-    uint8_t x = 0, y = r;
-    uint8_t p = 1 - r;
-    plotPoints(x1, y1, x, y);
-    while (x < y) {
-        x++;
-        if (p < 0) p += 2 * x + 1;
-        else p += 2 * (x - --y) + 1;
-        plotPoints(x1, y1, x, y);
+// Draws a horizontal line of the given length (0-128) from the left edge,
+// rows y to y + height - 1. Pixels from length to the right edge are erased.
+static void DrawBarLine(uint8_t y, uint8_t height, uint16_t length) {
+    for (uint16_t x = 0; x < DISP_HOR_RESOLUTION; x++) {
+        SetColor(x < length ? WHITE : BLACK);
+        for (uint8_t row = 0; row < height; row++) {
+            PutPixel(x, y + row);
+        }
     }
 }
 
-
 int main(void) {
-    INIT_CLOCK(); CTMUInit(); RGBMapColorPins();
-    uint16_t timeout=10;  // milliseconds
-    uint8_t x = 63, y = 32;  // circle middle
-    RGBTurnOnLED();
+
+    // ----- hardware initialisation -----
+    INIT_CLOCK();
+    CTMUInit();
     ResetDevice();
+    SetColor(BLACK);                // clear with black
     ClearDevice();
-    int16_t aggr[5]; aggr[0]=aggr[1]=aggr[2]=aggr[3]=0;
 
-    // LOGGER TEST: setup
-    Logger_Init();                            // start with an empty log
-    uint16_t logTimer = 0;                    // counts loop passes since the last entry
-    uint16_t shownCount = 0xFFFF;             // entry count that is drawn on the screen
-                                              // (0xFFFF = nothing drawn yet)
-    uint8_t fakeMinute = 0, fakeHour = 12;    // fake clock (the real clock follows later)
-    // LOGGER TEST: setup end
+    Logger_Init();                  // empty log
 
-    while(1) { 
-        ReadCTMU();  // fills _potADC and buttons
+    // ----- variables of the test -----
+    uint16_t logTimer = 0;          // loop passes since the last entry
+    uint8_t fakeDay = 22, fakeMonth = 11;    // fake date
+    uint8_t fakeHour = 12, fakeMinute = 0;   // fake clock, +10 minutes per entry
+    uint8_t readbackOk = 0;         // 1 = last entry was read back correctly
 
-        // LOGGER TEST: add one entry every LOG_EVERY passes
+    // values that are drawn on the screen (0xFFFF = nothing drawn yet)
+    uint16_t shownCount = 0xFFFF;
+    uint16_t shownBar   = 0xFFFF;
+    uint8_t  shownSat   = 0xFF;
+    uint8_t  shownOk    = 0xFF;
+
+    while (1) {
+
+        ReadCTMU();                                   // updates _potADC
+
+        uint16_t lux = AdcToLux(_potADC);             // sensor value in lux
+        uint8_t  saturated = LuxSaturated(_potADC);   // 1 = sensor at its ceiling
+
+        // --- logging: add one entry every LOG_EVERY loop passes ---
         logTimer++;
         if (logTimer >= LOG_EVERY) {
             logTimer = 0;
-            // entry: day 22, month 11, fake time, value of the potentiometer input
-            Logger_AddEntry(22, 11, fakeHour, fakeMinute, _potADC);
-            fakeMinute += 10;                 // the fake clock advances 10 minutes per entry
+
+            Logger_AddEntry(fakeDay, fakeMonth, fakeHour, fakeMinute, lux);
+
+            // read the newest entry back: it must be what was just stored
+            LogEntry last = Logger_GetEntry(Logger_GetCount() - 1);
+            readbackOk = (last.day == fakeDay && last.month == fakeMonth &&
+                          last.hour == fakeHour && last.minute == fakeMinute &&
+                          last.lux == lux) ? 1 : 0;
+
+            // the fake clock advances 10 minutes per entry
+            fakeMinute += 10;
             if (fakeMinute >= 60) { fakeMinute = 0; fakeHour++; }
-            if (fakeHour >= 24) fakeHour = 0;
+            if (fakeHour >= 24)   { fakeHour = 0; }
         }
-        // LOGGER TEST: end
 
-        SetColor(BLACK);  // erase old circle:
-        drawCircle(x,y, 9);drawCircle(x,y, 8);drawCircle(x,y, 7);
-        SetColor(WHITE);  // draw circle:
-        x = 63 + aggr[1] - aggr[3]; y = 32 - aggr[0] + aggr[2];        
-        drawCircle(x,y, 9);drawCircle(x,y, 8);drawCircle(x,y, 7);
+        // --- display: redraw each item only when its value changed ---
 
-        // LOGGER TEST: show the number of stored entries as a line on the top row
-        // (one pixel per entry, full line = 128 entries or more).
-        // The circle never reaches the top row, so it does not erase the line.
+        // row 0: number of stored entries (1 pixel per entry)
         uint16_t count = Logger_GetCount();
-        if (count != shownCount) {            // redraw only when the count changed
+        if (count != shownCount) {
             shownCount = count;
-            SetColor(WHITE);
-            for (uint16_t i = 0; i < count && i < DISP_HOR_RESOLUTION; i++) {
-                PutPixel(i, 0);
-            }
+            DrawBarLine(0, 1, count);
         }
-        // LOGGER TEST: end
 
-        delay(timeout);
-        for (uint8_t i=0; i<5; i++) {
-            if (buttons[i]) aggr[i]++; else aggr[i]--;
-            if (aggr[i] < 0) aggr[i]=0; 
-            if (i==0 || i==2) { if (aggr[i]>22) aggr[i]=22; }
-            else { if (aggr[i]>54) aggr[i]=54; }
+        // rows 6-9: lux value as a bar (full width = BAR_FULL_LUX)
+        uint32_t barLen = ((uint32_t)lux * DISP_HOR_RESOLUTION) / BAR_FULL_LUX;
+        if (barLen > DISP_HOR_RESOLUTION) barLen = DISP_HOR_RESOLUTION;
+        if ((uint16_t)barLen != shownBar) {
+            shownBar = (uint16_t)barLen;
+            DrawBarLine(6, 4, shownBar);
         }
-        SetRGBs(aggr[0]*4,aggr[1]*4,aggr[2]*4);
+
+        // rows 12-13: full line while the sensor is saturated
+        if (saturated != shownSat) {
+            shownSat = saturated;
+            DrawBarLine(12, 2, saturated ? DISP_HOR_RESOLUTION : 0);
+        }
+
+        // rows 16-19: block at the left when the read-back of the log is correct
+        if (readbackOk != shownOk) {
+            shownOk = readbackOk;
+            DrawBarLine(16, 4, readbackOk ? 8 : 0);
+        }
+
+        delay(50);
     }
-    RGBTurnOffLED();
 }
