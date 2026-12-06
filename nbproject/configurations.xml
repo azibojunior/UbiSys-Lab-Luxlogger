@@ -59,6 +59,8 @@
       <itemPath>StackCheck.c</itemPath>
       <itemPath>UIDraw.c</itemPath>
       <itemPath>logger.c</itemPath>
+      <itemPath>lux.c</itemPath>
+      <itemPath>lux.h</itemPath>
     </logicalFolder>
   </logicalFolder>
   <sourceRootList>
