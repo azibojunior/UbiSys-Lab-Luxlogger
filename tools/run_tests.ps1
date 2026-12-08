@@ -4,9 +4,9 @@
 
 .DESCRIPTION
   Every tests/test_<name>.c is compiled for the PIC24, loaded into the PIC24
-  simulator of the MPLAB command-line debugger (MDB) and run for a few
-  seconds. The test program leaves its results in global variables, which are
-  read back:
+  simulator of the MPLAB command-line debugger (MDB) and run until it calls
+  TestsFinished(). The test program leaves its results in global variables,
+  which are read back:
     testDone == 0xA5A5 (42405)  all tests ran
     testsFailed == 0            all checks passed
     firstFailedLine             source line of the first failed check
@@ -15,6 +15,7 @@
     TEST-SOURCES:  files to compile with the test (default: <Name>.c)
     TEST-INCLUDES: extra include directories
     TEST-PRINT:    extra global variables to show (diagnostics)
+    TEST-WAIT:     longest time to wait for the test in milliseconds (default 10000)
   Paths are relative to the project folder.
 
   As a self check, every test is also built once with FORCE_FAIL, which adds a
@@ -25,11 +26,16 @@
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\run_tests.ps1
+  powershell -ExecutionPolicy Bypass -File tools\run_tests.ps1 -Only test_luxfile
 #>
+param(
+    [string]$Only = ""      # run only this test, e.g. -Only test_luxfile
+)
+
 $ErrorActionPreference = "Stop"
 $projectDir = Split-Path -Parent $PSScriptRoot
 $device = "PIC24FJ256GB106"
-$runMilliseconds = 10000
+$defaultRunMilliseconds = 10000     # upper limit per run; a test can ask for more with TEST-WAIT
 
 $mplab = Get-ChildItem "C:\Program Files\Microchip\MPLABX" -Directory | Sort-Object Name -Descending | Select-Object -First 1
 $mdb = Join-Path $mplab.FullName "mplab_platform\bin\mdb.bat"
@@ -51,7 +57,7 @@ function Get-TestOption([string]$text, [string]$key) {
 }
 
 function Invoke-Test([string]$testFile, [string[]]$sources, [string[]]$includes, [string[]]$printVars,
-                     [string]$name, [string[]]$extraFlags) {
+                     [string]$name, [string[]]$extraFlags, [int]$runMilliseconds) {
     $elf = Join-Path $outDir "$name.elf"
     $ccArgs = @("-mcpu=24FJ256GB106", "-mdfp=$dfp", "-omf=elf", "-g", "-O0", "-Wall") + $extraFlags
     foreach ($inc in $includes) { $ccArgs += "-I" + (Join-Path $projectDir $inc) }
@@ -68,7 +74,9 @@ function Invoke-Test([string]$testFile, [string[]]$sources, [string[]]$includes,
 
     $vars = @("testDone", "testsRun", "testsFailed", "firstFailedLine") + $printVars
     $commands = Join-Path $outDir "$name.mdb.txt"
-    (@("device $device", "hwtool sim", "program $name.elf", "run", "wait $runMilliseconds", "halt") +
+    # "wait" returns as soon as the breakpoint in TestsFinished() is hit; the
+    # time is only the upper limit for a test that hangs.
+    (@("device $device", "hwtool sim", "program $name.elf", "break TestsFinished", "run", "wait $runMilliseconds", "halt") +
      ($vars | ForEach-Object { "print $_" }) + @("quit")) | Set-Content $commands -Encoding ascii
     Push-Location $outDir
     try { $output = & cmd /c "`"$mdb`" `"$name.mdb.txt`" 2>&1" } finally { Pop-Location }
@@ -85,6 +93,7 @@ function Invoke-Test([string]$testFile, [string[]]$sources, [string[]]$includes,
 
 $allOk = $true
 foreach ($test in Get-ChildItem (Join-Path $projectDir "tests") -Filter "test_*.c") {
+    if ($Only -ne "" -and $test.BaseName -ne $Only) { continue }
     $text = Get-Content $test.FullName -Raw
     $sources = Get-TestOption $text "SOURCES"
     if ($null -eq $sources) {
@@ -96,8 +105,10 @@ foreach ($test in Get-ChildItem (Join-Path $projectDir "tests") -Filter "test_*.
     # @(...) of "nothing" would be an array with one $null element: filter it out.
     $includes = @(Get-TestOption $text "INCLUDES" | Where-Object { $_ })
     $printVars = @(Get-TestOption $text "PRINT" | Where-Object { $_ })
+    $wait = @(Get-TestOption $text "WAIT" | Where-Object { $_ })
+    $runMs = if ($wait.Count -gt 0) { [int]$wait[0] } else { $defaultRunMilliseconds }
 
-    $r = Invoke-Test $test.FullName $sources $includes $printVars $test.BaseName @()
+    $r = Invoke-Test $test.FullName $sources $includes $printVars $test.BaseName @() $runMs
     $ok = $r -and $r.testDone -eq 42405 -and $r.testsFailed -eq 0 -and $r.testsRun -gt 0
     if ($ok) {
         Write-Host ("{0}: OK ({1} checks)" -f $test.Name, $r.testsRun) -ForegroundColor Green
@@ -107,7 +118,7 @@ foreach ($test in Get-ChildItem (Join-Path $projectDir "tests") -Filter "test_*.
     }
     foreach ($v in $printVars) { if ($r) { Write-Host ("  {0} = {1}" -f $v, $r[$v]) } }
 
-    $self = Invoke-Test $test.FullName $sources $includes @() "$($test.BaseName)_selfcheck" @("-DFORCE_FAIL")
+    $self = Invoke-Test $test.FullName $sources $includes @() "$($test.BaseName)_selfcheck" @("-DFORCE_FAIL") $runMs
     if (-not ($self -and $self.testDone -eq 42405 -and $self.testsFailed -eq 1)) {
         Write-Host "  self check FAILED: a deliberately failing check was not detected" -ForegroundColor Red
         $allOk = $false

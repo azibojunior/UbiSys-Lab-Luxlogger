@@ -5,7 +5,7 @@
  *                            ->  lib/mla_usb  usb_host_msd*.c    (mass storage, SCSI)
  *                            ->  lib/mla_fileio fileio.c         (FAT12/16/32)
  *                            ->  this file                       (logger logic)
- *                                LuxFile.c                       (append to day files)
+ *                                LuxFile.c                       (write and read day files)
  *                                LuxCsv.c                        (file names, line format)
  *
  * State machine in Storage_Tasks():
@@ -229,21 +229,52 @@ bool Storage_Append(const LuxSample *s)
     return true;
 }
 
-// --- Planned API, not implemented yet (see Storage.h) ----------------------
+// --- Reading the saved days ---------------------------------------------------
+// Reading is allowed whenever a stick is mounted, also in STORAGE_ERROR: a
+// full stick cannot be written any more, but its days can still be shown.
+
+// Common end of the read functions: a missing file is a normal answer, every
+// other error counts like a failed write (see HandleFileError()).
+static bool FinishRead(FILEIO_ERROR_TYPE error)
+{
+    if (error == FILEIO_ERROR_NONE) {
+        consecutiveFileErrors = 0;
+        return true;
+    }
+    if (!LuxFile_IsNotFound(error)) {
+        HandleFileError(error);
+    }
+    return false;
+}
+
 uint8_t Storage_ListDays(Date *days, uint8_t max)
 {
-    (void)days;
-    (void)max;
-    return 0;       // TODO: search *.CSV in the root directory
+    uint8_t count = 0;
+    if (days == NULL || !mounted) {
+        return 0;
+    }
+    FinishRead(LuxFile_ListDays(STORAGE_DRIVE_ID, days, max, &count, NULL));
+    return count;       // on an error: the days found before it happened
+}
+
+bool Storage_ReadDay(Date d, StorageSampleHandler handler, void *context, uint16_t *samples)
+{
+    if (samples != NULL) *samples = 0;
+    if (!mounted || !LuxCsv_IsValidDate(&d)) {
+        return false;
+    }
+    return FinishRead(LuxFile_ReadDay(STORAGE_DRIVE_ID, &d, handler, context, samples));
 }
 
 bool Storage_LoadDay(Date d, uint16_t lux[MINUTES_PER_DAY])
 {
-    (void)d;
-    for (uint16_t i = 0; i < MINUTES_PER_DAY; i++) {
-        lux[i] = LUX_NONE;
+    if (!mounted || !LuxCsv_IsValidDate(&d)) {
+        for (uint16_t i = 0; i < MINUTES_PER_DAY; i++) {
+            lux[i] = LUX_NONE;
+        }
+        return false;
     }
-    return false;   // TODO: parse YYYYMMDD.CSV
+    return FinishRead(LuxFile_LoadDay(STORAGE_DRIVE_ID, &d, lux, NULL));
 }
 
 // ---------------------------------------------------------------------------

@@ -5,17 +5,20 @@
  *    (verified on the board).
  *  - Storage_Append(): writes one sample per call into the file of its day
  *    (format: see LuxCsv.h).
- *  - Storage_ListDays() and Storage_LoadDay() are declared so the display
- *    part can already program against them, but are not implemented yet.
- *    Until then they report "nothing found".
+ *  - Storage_ListDays(): the days that have a file on the stick.
+ *  - Storage_ReadDay(): reads one day and hands over every sample to a
+ *    function of the caller; no buffer for the whole day is needed.
+ *    Storage_LoadDay(): the same into an array of 1440 values.
  *
  * Rules for the caller (main loop, part A):
  *  - Call Storage_Init() once after the clock is running (INIT_CLOCK()).
  *  - Call Storage_Tasks() in EVERY pass of the main loop. The USB host stack
  *    only makes progress inside this call. Long blocking delays between two
  *    calls slow down detecting and mounting the stick.
- *  - File operations (mount, append, load) block until the USB transfer is
- *    done (typically milliseconds; to be measured on the board).
+ *  - File operations (mount, append, list, read) block until the USB
+ *    transfers are done. Appending takes milliseconds. Reading a full day
+ *    needs about 0.15 s of computing time plus about 40 sector reads from
+ *    the stick (to be measured on the board).
  *  - A sample that could not be written is NOT kept anywhere yet (no stick,
  *    or error). Storage_Append() then returns false and samplesMissed counts it.
  *
@@ -79,14 +82,35 @@ void         Storage_GetInfo(StorageInfo *info);
 // stick is full, the state changes to STORAGE_ERROR until the stick is removed.
 bool         Storage_Append(const LuxSample *s);
 
-// --- Planned API, not implemented yet ------------------------------------
-// Fill days[] with the dates that have a file on the stick, sorted
-// ascending. Returns the number of dates written (0..max).
+// --- Reading the saved days ---------------------------------------------------
+// Reading works whenever a stick is mounted, also in STORAGE_ERROR after a
+// failed write: a full stick can still be read.
+
+// Called once for every sample of a day, see Storage_ReadDay(). context is
+// the pointer that was passed to Storage_ReadDay(), for the caller's own data.
+typedef void (*StorageSampleHandler)(uint8_t hour, uint8_t minute, uint16_t lux, void *context);
+
+// Fills days[] with the dates that have a file on the stick, sorted
+// ascending (oldest first). If the stick has more than max days, the NEWEST
+// max days are returned. Returns the number of dates written (0..max);
+// 0 also if no stick is mounted.
 uint8_t      Storage_ListDays(Date *days, uint8_t max);
 
-// Read the file of day d into lux[0..MINUTES_PER_DAY-1], index =
-// hour * 60 + minute. Minutes without a value are set to LUX_NONE.
-// Returns false if the day could not be read.
+// Reads the file of day d and calls handler(hour, minute, lux, context) for
+// every sample, in the order of the file (normally ascending time). This
+// needs no buffer for the day: e.g. 24 hourly sums can be built directly.
+// A minute can be reported twice (after a reset in that minute); lines that
+// are not valid samples are skipped. *samples (may be NULL) receives the
+// number of handler calls. handler may be NULL to only count.
+// Returns true if the file was read to its end. Returns false if no stick is
+// mounted, if the day has no file (then *samples is 0) or if reading
+// failed (samples reported so far are valid, but the day is incomplete).
+bool         Storage_ReadDay(Date d, StorageSampleHandler handler, void *context,
+                             uint16_t *samples);
+
+// Like Storage_ReadDay(), but fills lux[0..MINUTES_PER_DAY-1], index =
+// hour * 60 + minute. Minutes without a value are LUX_NONE; if a minute
+// appears twice, the later value wins. The caller provides the 2880 bytes.
 bool         Storage_LoadDay(Date d, uint16_t lux[MINUTES_PER_DAY]);
 
 #endif // STORAGE_H

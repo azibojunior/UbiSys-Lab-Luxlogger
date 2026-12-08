@@ -58,21 +58,26 @@ def check_file(path):
     minutes = {}
     order_errors = 0
     duplicates = 0
+    saturated = 0
     broken = []
     last_minute = -1
     for number, line in enumerate(lines, start=1):
         if number <= 2 and line in HEADER:
             continue
         m = DATA_LINE.match(line)
-        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59 or int(m.group(3)) > LUX_MAX:
+        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
             broken.append((number, line))
             continue
         minute = int(m.group(1)) * 60 + int(m.group(2))
+        value = int(m.group(3))
+        if value > LUX_MAX:                 # the board reads such a value as LUX_MAX
+            saturated += 1
+            value = LUX_MAX
         if minute in minutes:
             duplicates += 1
         elif minute < last_minute:
             order_errors += 1
-        minutes[minute] = int(m.group(3))   # the last value of a minute wins
+        minutes[minute] = value             # the last value of a minute wins
         last_minute = max(last_minute, minute)
 
     if minutes:
@@ -87,6 +92,8 @@ def check_file(path):
         report.insert(0, "  no samples")
     if duplicates:
         report.append("  %d minute(s) appear more than once (e.g. after a reset)" % duplicates)
+    if saturated:
+        report.append("  %d value(s) above %d, read as %d" % (saturated, LUX_MAX, LUX_MAX))
     if order_errors:
         report.append("  %d line(s) out of time order (clock was set back?)" % order_errors)
     if broken:
