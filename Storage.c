@@ -15,6 +15,12 @@
  *   READY / ERROR --(stick removed)--> NO_STICK
  * A failed mount is not retried while the same stick stays plugged in, so a
  * broken stick does not trigger endless mount attempts.
+ *
+ * Writing: Storage_Append() only puts the sample into the RAM queue
+ * (LuxQueue.c). In state READY, every Storage_Tasks() call writes the oldest
+ * waiting sample. So the samples reach the stick in the order they were
+ * taken, also after a time without a stick, and one call never does more
+ * than one mount or one write.
  */
 #include <xc.h>
 #include <stddef.h>
@@ -22,6 +28,7 @@
 #include "Storage.h"
 #include "Clock.h"
 #include "LuxFile.h"
+#include "LuxQueue.h"
 #include "usb_config.h"
 #include "usb.h"
 #include "usb_host_msd.h"
@@ -29,6 +36,45 @@
 #include "fileio.h"
 
 #define STORAGE_DRIVE_ID            'A'
+
+// Set when a sector transfer to or from the stick fails during the current
+// file operation. FILEIO hides such failures behind misleading codes: a failed
+// read while it searches the directory becomes "file not found", "end of
+// directory" or "directory full", a failed read of the FAT "drive full". So
+// Storage.c watches the transfers itself (see the two functions below).
+static bool sectorReadFailed = false;
+static bool sectorWriteFailed = false;
+
+static void ClearTransferErrors(void)
+{
+    sectorReadFailed = false;
+    sectorWriteFailed = false;
+}
+
+static bool TransferFailed(void)
+{
+    return sectorReadFailed || sectorWriteFailed;
+}
+
+// FILEIO code that describes the failed transfer.
+static FILEIO_ERROR_TYPE TransferError(void)
+{
+    return sectorWriteFailed ? FILEIO_ERROR_WRITE : FILEIO_ERROR_BAD_SECTOR_READ;
+}
+
+static bool SectorRead(void *media, uint32_t sector, uint8_t *buffer)
+{
+    bool ok = USBHostMSDSCSISectorRead((uint8_t *)media, sector, buffer) != 0;
+    if (!ok) sectorReadFailed = true;
+    return ok;
+}
+
+static uint8_t SectorWrite(void *media, uint32_t sector, uint8_t *buffer, bool allowWriteToZero)
+{
+    uint8_t ok = USBHostMSDSCSISectorWrite((uint8_t *)media, sector, buffer, allowWriteToZero);
+    if (!ok) sectorWriteFailed = true;
+    return ok;
+}
 
 // Function table that connects FILEIO to the USB mass storage driver.
 // The casts are needed because the SCSI functions take "uint8_t *address"
@@ -43,8 +89,8 @@ static const FILEIO_DRIVE_CONFIG usbDrive =
     (FILEIO_DRIVER_MediaDetect)USBHostMSDSCSIMediaDetect,
     (FILEIO_DRIVER_MediaInitialize)USBHostMSDSCSIMediaInitialize,
     (FILEIO_DRIVER_MediaDeinitialize)USBHostMSDSCSIMediaDeinitialize,
-    (FILEIO_DRIVER_SectorRead)USBHostMSDSCSISectorRead,
-    (FILEIO_DRIVER_SectorWrite)USBHostMSDSCSISectorWrite,
+    SectorRead,
+    SectorWrite,
     (FILEIO_DRIVER_WriteProtectStateGet)USBHostMSDSCSIWriteProtectState
 };
 
@@ -56,6 +102,16 @@ static StorageState state = STORAGE_NO_STICK;
 static bool         mounted = false;
 static uint8_t      consecutiveFileErrors = 0;
 static StorageInfo  info;
+
+// Samples that are not on the stick yet, oldest first. Initialised here as
+// well as in Storage_Init(), so an early Storage_Append() cannot crash.
+static LuxSample    waiting[STORAGE_BUFFER_SAMPLES];
+static LuxQueue     queue = { waiting, STORAGE_BUFFER_SAMPLES, 0, 0 };
+
+// Set after a failed write: the next attempt waits for the next sample.
+// Retrying at once would reach STORAGE_MAX_FILE_ERRORS within milliseconds
+// and lock out a stick after a single short hiccup.
+static bool         retryAfterNextSample = false;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -92,12 +148,15 @@ static void Storage_TimestampGet(FILEIO_TIMESTAMP *timestamp)
     timestamp->timeMs                    = (uint8_t)((now.second % 2u) * 100u); // 10 ms units
 }
 
-// Records why a file operation failed and decides whether the stick is
-// still usable.
-static void HandleFileError(FILEIO_ERROR_TYPE error)
+// Records why a write failed and decides whether the stick is still usable.
+static void HandleWriteError(FILEIO_ERROR_TYPE error)
 {
-    if (error == FILEIO_ERROR_DRIVE_FULL || error == FILEIO_ERROR_DIR_FULL) {
-        // Retrying cannot help: the user has to free space or change the stick.
+    if (TransferFailed()) {
+        // The real cause, even if FILEIO reported e.g. "directory full".
+        error = TransferError();
+    } else if (error == FILEIO_ERROR_DRIVE_FULL || error == FILEIO_ERROR_DIR_FULL) {
+        // Really full: retrying cannot help, the user has to free space or
+        // change the stick.
         SetError(STORAGE_ERR_STICK_FULL, (uint8_t)error);
         state = STORAGE_ERROR;
         return;
@@ -124,6 +183,7 @@ static void TryMount(void)
 
     mounted = true;
     consecutiveFileErrors = 0;
+    retryAfterNextSample = false;
     info.mountCount++;
     SetError(STORAGE_ERR_NONE, 0);
 
@@ -148,6 +208,41 @@ static void Unmount(void)
 }
 
 // ---------------------------------------------------------------------------
+// Writing
+// ---------------------------------------------------------------------------
+
+// Writes the oldest waiting sample. On success it leaves the queue; on a
+// failure it stays in front and is tried again (see retryAfterNextSample).
+static void WriteOldestSample(void)
+{
+    const LuxSample *s = LuxQueue_Oldest(&queue);
+    if (s == NULL || retryAfterNextSample) {
+        return;
+    }
+
+    // A new day automatically gets a new file: the name comes from the date
+    // of the sample (see LuxFile.c).
+    ClearTransferErrors();
+    FILEIO_ERROR_TYPE error = LuxFile_Append(STORAGE_DRIVE_ID, s);
+    if (error != FILEIO_ERROR_NONE || TransferFailed()) {
+        // Counted as written only if no transfer failed on the way. In doubt
+        // the sample is tried again; if the earlier attempt reached the stick
+        // after all, LuxFile_Append() finds the line and does not repeat it.
+        HandleWriteError(error);
+        retryAfterNextSample = true;
+        return;
+    }
+
+    consecutiveFileErrors = 0;
+    info.samplesSaved++;
+    LuxCsv_FileName(&s->date, info.lastFile);
+    LuxQueue_RemoveOldest(&queue);
+    if (info.lastError == STORAGE_ERR_FILE) {
+        SetError(STORAGE_ERR_NONE, 0);      // writing works again
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 void Storage_Init(void)
@@ -157,6 +252,8 @@ void Storage_Init(void)
     state   = STORAGE_NO_STICK;
     mounted = false;
     consecutiveFileErrors = 0;
+    retryAfterNextSample = false;
+    LuxQueue_Init(&queue, waiting, STORAGE_BUFFER_SAMPLES);
     usbDeviceAddress = 0;
 
     FILEIO_Initialize();
@@ -181,6 +278,9 @@ void Storage_Tasks(void)
                 Unmount();
                 state = STORAGE_NO_STICK;
                 // lastError is kept so the UI can still show why it failed.
+                // The waiting samples stay in RAM for the next stick.
+            } else if (state == STORAGE_READY) {
+                WriteOldestSample();
             }
             break;
     }
@@ -197,35 +297,23 @@ void Storage_GetInfo(StorageInfo *out)
     if (out != NULL) {
         *out = info;
         out->state = state;
+        out->samplesWaiting = LuxQueue_Count(&queue);
     }
 }
 
 bool Storage_Append(const LuxSample *s)
 {
     if (s == NULL || !LuxCsv_IsValidSample(s)) {
-        // A caller bug, not a stick problem: the state stays as it is.
+        // A caller bug, not a stick problem: the state stays as it is. A
+        // successful write does not clear this message, so it is noticed.
         SetError(STORAGE_ERR_INVALID_SAMPLE, 0);
         info.samplesMissed++;
         return false;
     }
-    if (state != STORAGE_READY) {
-        info.samplesMissed++;       // not kept anywhere yet (no RAM buffer)
-        return false;
+    if (!LuxQueue_Add(&queue, s)) {
+        info.samplesMissed++;       // buffer full: the oldest waiting sample was dropped
     }
-
-    // A new day automatically gets a new file: the name comes from the date
-    // of the sample (see LuxFile.c).
-    FILEIO_ERROR_TYPE error = LuxFile_Append(STORAGE_DRIVE_ID, s);
-    if (error != FILEIO_ERROR_NONE) {
-        HandleFileError(error);
-        info.samplesMissed++;
-        return false;
-    }
-
-    consecutiveFileErrors = 0;
-    info.samplesSaved++;
-    LuxCsv_FileName(&s->date, info.lastFile);
-    SetError(STORAGE_ERR_NONE, 0);
+    retryAfterNextSample = false;   // a new sample allows the next write attempt
     return true;
 }
 
@@ -233,16 +321,22 @@ bool Storage_Append(const LuxSample *s)
 // Reading is allowed whenever a stick is mounted, also in STORAGE_ERROR: a
 // full stick cannot be written any more, but its days can still be shown.
 
-// Common end of the read functions: a missing file is a normal answer, every
-// other error counts like a failed write (see HandleFileError()).
+// Common end of the read functions (call ClearTransferErrors() before the
+// read). A missing file is a normal answer; every other error is reported but
+// does not change the state: a bad sector in an old day file must not stop
+// the logging, and a stick that is really broken fails its writes as well.
 static bool FinishRead(FILEIO_ERROR_TYPE error)
 {
+    if (TransferFailed()) {
+        // FILEIO may have called this "file not found" or "end of directory".
+        SetError(STORAGE_ERR_FILE, (uint8_t)TransferError());
+        return false;
+    }
     if (error == FILEIO_ERROR_NONE) {
-        consecutiveFileErrors = 0;
         return true;
     }
     if (!LuxFile_IsNotFound(error)) {
-        HandleFileError(error);
+        SetError(STORAGE_ERR_FILE, (uint8_t)error);
     }
     return false;
 }
@@ -253,6 +347,7 @@ uint8_t Storage_ListDays(Date *days, uint8_t max)
     if (days == NULL || !mounted) {
         return 0;
     }
+    ClearTransferErrors();
     FinishRead(LuxFile_ListDays(STORAGE_DRIVE_ID, days, max, &count, NULL));
     return count;       // on an error: the days found before it happened
 }
@@ -263,6 +358,7 @@ bool Storage_ReadDay(Date d, StorageSampleHandler handler, void *context, uint16
     if (!mounted || !LuxCsv_IsValidDate(&d)) {
         return false;
     }
+    ClearTransferErrors();
     return FinishRead(LuxFile_ReadDay(STORAGE_DRIVE_ID, &d, handler, context, samples));
 }
 
@@ -274,6 +370,7 @@ bool Storage_LoadDay(Date d, uint16_t lux[MINUTES_PER_DAY])
         }
         return false;
     }
+    ClearTransferErrors();
     return FinishRead(LuxFile_LoadDay(STORAGE_DRIVE_ID, &d, lux, NULL));
 }
 

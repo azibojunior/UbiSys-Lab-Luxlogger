@@ -1,6 +1,6 @@
 /* test_luxfile.c - tests for LuxFile.c with the real FILEIO library on a RAM disk
  *
- * TEST-SOURCES: LuxFile.c LuxCsv.c lib/mla_fileio/src/fileio.c
+ * TEST-SOURCES: LuxFile.c LuxCsv.c lib/mla_fileio/src/fileio.c tests/RamDisk.c
  * TEST-INCLUDES: config lib/mla_fileio/inc
  * TEST-PRINT: diskFullError missingFileError boundaryReadCount boundaryReadError midReadCount midReadError
  *
@@ -15,6 +15,7 @@
 #include "../LuxFile.h"
 #include "../LuxCsv.h"
 #include "fileio.h"
+#include "RamDisk.h"           // the 11 KB FAT12 drive in RAM
 
 volatile uint16_t testsRun = 0;
 volatile uint16_t testsFailed = 0;
@@ -34,75 +35,6 @@ static void Check(bool ok, uint16_t line)
     if (!ok) {
         if (testsFailed == 0) firstFailedLine = line;
         testsFailed++;
-    }
-}
-
-// --- RAM disk ----------------------------------------------------------------
-#define SECTOR_SIZE     512
-#define DISK_SECTORS    22      // 1 boot + 2 FAT + 1 root directory + 18 data
-static uint8_t disk[DISK_SECTORS][SECTOR_SIZE];
-static FILEIO_MEDIA_INFORMATION mediaInfo;
-
-static bool RamDetect(void *p) { (void)p; return true; }
-static bool RamDeinit(void *p) { (void)p; return true; }
-static bool RamWriteProtect(void *p) { (void)p; return false; }
-
-static FILEIO_MEDIA_INFORMATION *RamInit(void *p)
-{
-    (void)p;
-    mediaInfo.errorCode = MEDIA_NO_ERROR;
-    mediaInfo.validityFlags.value = 0;
-    mediaInfo.validityFlags.bits.sectorSize = 1;
-    mediaInfo.sectorSize = SECTOR_SIZE;
-    mediaInfo.maxLUN = 0;
-    return &mediaInfo;
-}
-
-static bool RamRead(void *p, uint32_t sector, uint8_t *buffer)
-{
-    (void)p;
-    if (sector >= DISK_SECTORS) return false;
-    memcpy(buffer, disk[sector], SECTOR_SIZE);
-    return true;
-}
-
-static uint8_t RamWrite(void *p, uint32_t sector, uint8_t *buffer, bool allowWriteToZero)
-{
-    (void)p;
-    if (sector >= DISK_SECTORS || (sector == 0 && !allowWriteToZero)) return false;
-    memcpy(disk[sector], buffer, SECTOR_SIZE);
-    return true;
-}
-
-static const FILEIO_DRIVE_CONFIG ramDrive =
-{
-    NULL, RamDetect, RamInit, RamDeinit, RamRead, RamWrite, RamWriteProtect
-};
-
-// Writes an empty FAT12 file system without partition table ("superfloppy").
-static void FormatRamDisk(void)
-{
-    memset(disk, 0, sizeof(disk));
-    uint8_t *b = disk[0];
-    b[0] = 0xEB; b[1] = 0x3C; b[2] = 0x90;      // jump instruction
-    memcpy(&b[3], "MSDOS5.0", 8);
-    b[11] = 0x00; b[12] = 0x02;                 // 512 bytes per sector
-    b[13] = 1;                                  // 1 sector per cluster
-    b[14] = 1;                                  // 1 reserved sector (this one)
-    b[16] = 2;                                  // 2 FAT copies
-    b[17] = 16;                                 // 16 root entries = 1 sector
-    b[19] = DISK_SECTORS;                       // total sectors (16 bit)
-    b[21] = 0xF8;                               // media type
-    b[22] = 1;                                  // 1 sector per FAT
-    b[24] = 1; b[26] = 1;                       // sectors per track, heads
-    b[36] = 0x80;                               // drive number
-    b[38] = 0x29;                               // extended boot signature
-    b[39] = 0x12; b[40] = 0x34; b[41] = 0x56; b[42] = 0x78;
-    memcpy(&b[43], "NO NAME    ", 11);
-    memcpy(&b[54], "FAT12   ", 8);
-    b[510] = 0x55; b[511] = 0xAA;
-    for (uint8_t fat = 1; fat <= 2; fat++) {
-        disk[fat][0] = 0xF8; disk[fat][1] = 0xFF; disk[fat][2] = 0xFF;
     }
 }
 
@@ -191,7 +123,7 @@ static bool IsDate(const Date *d, uint16_t year, uint8_t month, uint8_t day)
 // --- tests -------------------------------------------------------------------
 static void TestWritePath(void)
 {
-    FormatRamDisk();
+    RamDisk_Format();
     // FILEIO_Initialize() returns true (1), although its header comment says
     // FILEIO_RESULT_SUCCESS (0); only "failure" counts as an error here.
     CHECK(FILEIO_Initialize() != FILEIO_RESULT_FAILURE);
@@ -232,7 +164,30 @@ static void TestWritePath(void)
     CHECK(ReadFile("20260103.CSV"));
     CHECK(strcmp(readBuffer, LUXCSV_HEADER "12:00,000300\r\n") == 0);
 
-    // 6. The data is really on the drive: unmount, mount again, read.
+    // 6. The same sample again, e.g. an attempt that reached the stick but
+    //    was reported as failed: not written a second time.
+    CHECK(Append(2026, 1, 3, 12, 0, 300) == FILEIO_ERROR_NONE);
+    CHECK(ReadFile("20260103.CSV"));
+    CHECK(strcmp(readBuffer, LUXCSV_HEADER "12:00,000300\r\n") == 0);
+    //    The same minute with another value is new information (e.g. after a
+    //    reset in that minute), and so is a line that is not the last one.
+    CHECK(Append(2026, 1, 3, 12, 0, 301) == FILEIO_ERROR_NONE);
+    CHECK(Append(2026, 1, 3, 12, 0, 300) == FILEIO_ERROR_NONE);
+    CHECK(ReadFile("20260103.CSV"));
+    CHECK(strcmp(readBuffer, LUXCSV_HEADER "12:00,000300\r\n12:00,000301\r\n12:00,000300\r\n") == 0);
+    //    Header only, and a file shorter than one line, still work.
+    CHECK(WriteFile("20260104.CSV", LUXCSV_HEADER));
+    CHECK(Append(2026, 1, 4, 0, 0, 1) == FILEIO_ERROR_NONE);
+    CHECK(ReadFile("20260104.CSV"));
+    CHECK(strcmp(readBuffer, LUXCSV_HEADER "00:00,000001\r\n") == 0);
+    CHECK(WriteFile("20260105.CSV", "00:0"));
+    CHECK(Append(2026, 1, 5, 0, 1, 2) == FILEIO_ERROR_NONE);
+    CHECK(ReadFile("20260105.CSV"));
+    CHECK(strcmp(readBuffer, "00:0\r\n00:01,000002\r\n") == 0);
+    CHECK(FILEIO_Remove("20260104.CSV") == FILEIO_RESULT_SUCCESS);  // the following tests
+    CHECK(FILEIO_Remove("20260105.CSV") == FILEIO_RESULT_SUCCESS);  // expect 3 days
+
+    // 7. The data is really on the drive: unmount, mount again, read.
     CHECK(FILEIO_DriveUnmount('A') == FILEIO_RESULT_SUCCESS);
     CHECK(FILEIO_DriveMount('A', &ramDrive, NULL) == FILEIO_ERROR_NONE);
     CHECK(ReadFile("20260102.CSV"));

@@ -21,6 +21,9 @@ typedef void (*LuxFileSampleHandler)(uint8_t hour, uint8_t minute, uint16_t lux,
 // directory of the current drive). A new file starts with the header lines.
 // If the file ends in the middle of a line (stick pulled out while writing),
 // a line break is added first, so only that one broken line is lost.
+// If the file already ends with exactly the line of s, nothing is written:
+// repeating an attempt that was reported as failed although it reached the
+// stick does not put the same line into the file twice.
 // s must be valid (see LuxCsv_IsValidSample()).
 // Returns FILEIO_ERROR_NONE on success, otherwise the error of the failed step.
 FILEIO_ERROR_TYPE LuxFile_Append(char driveId, const LuxSample *s);

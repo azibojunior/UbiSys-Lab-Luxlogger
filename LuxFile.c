@@ -1,5 +1,6 @@
 /* LuxFile.c - day files on a mounted FILEIO drive (part B), see LuxFile.h */
 #include <stddef.h>
+#include <string.h>
 #include "LuxFile.h"
 #include "LuxCsv.h"
 
@@ -48,18 +49,33 @@ FILEIO_ERROR_TYPE LuxFile_Append(char driveId, const LuxSample *s)
     }
 
     bool ok;
-    if (FILEIO_Tell(&file) == 0) {
+    bool alreadyThere = false;
+    long size = FILEIO_Tell(&file);
+    if (size == 0) {
         // New (or empty) file: start with the header lines.
         ok = WriteAll(&file, LUXCSV_HEADER, sizeof(LUXCSV_HEADER) - 1);
+    } else if (size >= (long)lineLength) {
+        // Read the last line. FILEIO_SEEK_END subtracts the offset; reading
+        // up to the end moves the position back to the end of the file.
+        char last[LUXCSV_LINE_LENGTH];
+        ok = (FILEIO_Seek(&file, lineLength, FILEIO_SEEK_END) == FILEIO_RESULT_SUCCESS)
+             && (FILEIO_Read(last, 1, lineLength, &file) == lineLength);
+        if (ok && memcmp(last, line, lineLength) == 0) {
+            // Exactly this line is already the last one: an earlier attempt
+            // reached the stick although it was reported as failed (e.g. the
+            // stick was pulled out at the end of the write). Not again.
+            alreadyThere = true;
+        } else if (ok && last[lineLength - 1] != '\n') {
+            ok = WriteAll(&file, "\r\n", 2);    // repair a cut-off last line
+        }
     } else {
-        // FILEIO_SEEK_END subtracts the offset: 1 = last byte. Reading that
-        // byte moves the position back to the end of the file.
+        // Shorter than one line: only the last byte matters.
         ok = (FILEIO_Seek(&file, 1, FILEIO_SEEK_END) == FILEIO_RESULT_SUCCESS);
         if (ok && FILEIO_GetChar(&file) != '\n') {
             ok = WriteAll(&file, "\r\n", 2);    // repair a cut-off last line
         }
     }
-    if (ok) {
+    if (ok && !alreadyThere) {
         ok = WriteAll(&file, line, lineLength);
     }
 

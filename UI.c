@@ -5,11 +5,11 @@
  * Two test screens for the USB part; the CENTER pad switches between them.
  *
  * Status screen (text rows 0..7):
- *   0  LUX LOGGER   UI STUB      (or "LUX LOGGER FAST CLOCK" in the fast test)
- *   1  CENTER: saved days
+ *   0  UI STUB   CENTER:days     (or "FAST x60 CENTER:days" in the fast test)
+ *   1  Wait <n> Write <n>ms      samples waiting in RAM / time of one write
  *   2  USB: <state>
  *   3  <last error, if any>
- *   4  Saved <n> Miss <n>        samples written / not written to the stick
+ *   4  Saved <n> Miss <n>        samples written / lost (invalid or buffer full)
  *   5  File <name of the last written file>
  *   6  Lux <value> (pot)
  *   7  <date> <time>
@@ -26,7 +26,8 @@
  * The pad names are written in full: the abbreviations "U" and "C" were not
  * understood in the test on the board.
  *
- * Hardware resources used by the stub: Timer3 (stopwatch for the load time).
+ * Hardware resources used by the stub: Timer3 (stopwatch for the load time
+ * and for the write time).
  */
 #include <xc.h>
 #include <stddef.h>
@@ -51,10 +52,14 @@ enum { PAD_UP = 0, PAD_RIGHT, PAD_DOWN, PAD_LEFT, PAD_CENTER };
 // CLOCK_STUB_SPEEDUP is only visible here when it is passed to the compiler
 // (tools\build.ps1 -FastClock). Then the clock runs 60 times faster and the
 // time row is redrawn once per simulated minute instead of every second.
+#define STRINGIFY_(x)   #x
+#define STRINGIFY(x)    STRINGIFY_(x)
 #if defined(CLOCK_STUB_SPEEDUP) && (CLOCK_STUB_SPEEDUP > 1)
 #define FAST_CLOCK  1
+#define TITLE       "FAST x" STRINGIFY(CLOCK_STUB_SPEEDUP) " CENTER:days"
 #else
 #define FAST_CLOCK  0
+#define TITLE       "UI STUB   CENTER:days"
 #endif
 
 typedef enum { SCREEN_STATUS, SCREEN_DAYS } Screen;
@@ -65,6 +70,17 @@ static uint8_t     shownTimeKey = 0xFF;
 static bool        infoValid = false;
 static StorageState ledState;                   // what the LED shows (on both screens)
 static bool        ledValid = false;
+
+// Write time (row 1), measured from outside: the stopwatch runs from the end
+// of one UI_Update() to the start of the next, i.e. over the rest of the main
+// loop (delay(10), touch pads, Storage_Tasks(), logging). A pass in which
+// Storage_Tasks() wrote one sample, minus the shortest pass without a write,
+// is the time of one write. Reset at every mount: the value is for this stick.
+static bool        passTimed = false;           // the stopwatch runs since the last UI_Update()
+static uint16_t    idlePassMs = 0xFFFF;         // shortest pass without a write
+static uint16_t    writePassMs = 0;             // longest pass with a write, 0 = none yet
+static uint16_t    lastSaved, lastMounts;
+static uint16_t    shownWait = 0xFFFF, shownWriteMs = 0xFFFF;
 
 static uint8_t     pressCount[NUM_TOUCHPADS];
 static Date        days[MAX_DAYS];
@@ -126,6 +142,33 @@ static uint16_t StopwatchStopMs(void)
     return (uint16_t)((uint32_t)TMR3 * 2u / 125u);      // ticks * 16 / 1000
 }
 
+// --- write time ------------------------------------------------------------------
+// Called at the start of UI_Update() with the current storage info.
+static void MeasurePass(const StorageInfo *info)
+{
+    if (passTimed) {
+        uint16_t ms = StopwatchStopMs();
+        uint16_t written = (uint16_t)(info->samplesSaved - lastSaved);
+        if (info->mountCount != lastMounts) {
+            writePassMs = 0;                // new stick; the mount pass itself does not count
+        } else if (written == 1) {
+            if (ms > writePassMs) writePassMs = ms;
+        } else if (written == 0) {
+            if (ms < idlePassMs) idlePassMs = ms;
+        }
+    }
+    lastSaved = info->samplesSaved;
+    lastMounts = info->mountCount;
+}
+
+// The longest write on this stick in ms; 0 = none yet, 0xFFFF = more than 1 s.
+static uint16_t WriteMs(void)
+{
+    if (writePassMs == 0 || idlePassMs == 0xFFFF) return 0;
+    if (writePassMs == 0xFFFF) return 0xFFFF;
+    return (writePassMs > idlePassMs) ? (uint16_t)(writePassMs - idlePassMs) : 1u;
+}
+
 // --- status screen ---------------------------------------------------------------
 static const char *ErrorText(StorageError error)
 {
@@ -180,6 +223,26 @@ static void DrawStorage(const StorageInfo *s)
     Text_PrintLine(5, line);
 }
 
+static void DrawWaitAndWrite(uint16_t waiting, uint16_t writeMs)
+{
+    char line[LINE_BUFFER];
+    char *p;
+
+    p = PutText(line, "Wait ");
+    p = PutUInt(p, waiting, 3);             // at most STORAGE_BUFFER_SAMPLES (240)
+    p = PutText(p, " Write ");
+    if (writeMs == 0) {
+        p = PutText(p, "-");
+    } else if (writeMs == 0xFFFF) {
+        p = PutText(p, ">1s");
+    } else {
+        p = PutUInt(p, writeMs, 4);
+        p = PutText(p, "ms");
+    }
+    *p = '\0';
+    Text_PrintLine(1, line);
+}
+
 static void DrawLuxAndTime(const DateTime *now, uint16_t lux)
 {
     char line[LINE_BUFFER];
@@ -222,13 +285,9 @@ static void ShowStatusScreen(void)
     SetColor(BLACK);
     ClearDevice();
     SetColor(WHITE);
-#if FAST_CLOCK
-    Text_PrintLine(0, "LUX LOGGER FAST CLOCK");
-#else
-    Text_PrintLine(0, "LUX LOGGER   UI STUB");
-#endif
-    Text_PrintLine(1, "CENTER: saved days");
-    infoValid = false;          // forces a redraw of the storage rows
+    Text_PrintLine(0, TITLE);
+    infoValid = false;          // forces a redraw of the storage rows,
+    shownWait = 0xFFFF;         // of the wait/write row
     shownTimeKey = 0xFF;        // and of lux and time
     screen = SCREEN_STATUS;
 }
@@ -239,6 +298,13 @@ static void UpdateStatusScreen(const StorageInfo *info)
         DrawStorage(info);
         shownInfo = *info;
         infoValid = true;
+    }
+
+    uint16_t writeMs = WriteMs();
+    if (info->samplesWaiting != shownWait || writeMs != shownWriteMs) {
+        DrawWaitAndWrite(info->samplesWaiting, writeMs);
+        shownWait = info->samplesWaiting;
+        shownWriteMs = writeMs;
     }
 
     // Lux and time: drawing a row takes ~10-20 ms, so only on change of the
@@ -360,6 +426,7 @@ void UI_Update(void)
 {
     StorageInfo info;
     Storage_GetInfo(&info);
+    MeasurePass(&info);
     if (!ledValid || info.state != ledState) {
         SetLed(info.state);
         ledState = info.state;
@@ -376,11 +443,7 @@ void UI_Update(void)
         } else {
             UpdateStatusScreen(&info);
         }
-        return;
-    }
-
-    // Days screen
-    if (center) {
+    } else if (center) {            // days screen
         ShowStatusScreen();
     } else if (up) {
         ShowDaysScreen();
@@ -391,4 +454,9 @@ void UI_Update(void)
         daySelected++;
         DrawSelectedDay();
     }
+
+    // Last: time the rest of the main loop until the next call (MeasurePass()).
+    // The days screen uses the stopwatch above as well; it is done by now.
+    StopwatchStart();
+    passTimed = true;
 }

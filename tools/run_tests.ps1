@@ -14,6 +14,7 @@
   Optional lines in the comment header of a test file:
     TEST-SOURCES:  files to compile with the test (default: <Name>.c)
     TEST-INCLUDES: extra include directories
+    TEST-DEFINES:  macros for all sources of the test, e.g. STORAGE_BUFFER_SAMPLES=16
     TEST-PRINT:    extra global variables to show (diagnostics)
     TEST-WAIT:     longest time to wait for the test in milliseconds (default 10000)
   Paths are relative to the project folder.
@@ -106,9 +107,10 @@ foreach ($test in Get-ChildItem (Join-Path $projectDir "tests") -Filter "test_*.
     $includes = @(Get-TestOption $text "INCLUDES" | Where-Object { $_ })
     $printVars = @(Get-TestOption $text "PRINT" | Where-Object { $_ })
     $wait = @(Get-TestOption $text "WAIT" | Where-Object { $_ })
+    $defines = @(Get-TestOption $text "DEFINES" | Where-Object { $_ } | ForEach-Object { "-D$_" })
     $runMs = if ($wait.Count -gt 0) { [int]$wait[0] } else { $defaultRunMilliseconds }
 
-    $r = Invoke-Test $test.FullName $sources $includes $printVars $test.BaseName @() $runMs
+    $r = Invoke-Test $test.FullName $sources $includes $printVars $test.BaseName $defines $runMs
     $ok = $r -and $r.testDone -eq 42405 -and $r.testsFailed -eq 0 -and $r.testsRun -gt 0
     if ($ok) {
         Write-Host ("{0}: OK ({1} checks)" -f $test.Name, $r.testsRun) -ForegroundColor Green
@@ -118,7 +120,7 @@ foreach ($test in Get-ChildItem (Join-Path $projectDir "tests") -Filter "test_*.
     }
     foreach ($v in $printVars) { if ($r) { Write-Host ("  {0} = {1}" -f $v, $r[$v]) } }
 
-    $self = Invoke-Test $test.FullName $sources $includes @() "$($test.BaseName)_selfcheck" @("-DFORCE_FAIL") $runMs
+    $self = Invoke-Test $test.FullName $sources $includes @() "$($test.BaseName)_selfcheck" ($defines + @("-DFORCE_FAIL")) $runMs
     if (-not ($self -and $self.testDone -eq 42405 -and $self.testsFailed -eq 1)) {
         Write-Host "  self check FAILED: a deliberately failing check was not detected" -ForegroundColor Red
         $allOk = $false
