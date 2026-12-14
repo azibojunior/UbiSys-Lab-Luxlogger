@@ -43,11 +43,20 @@ Touch pads -> UI <------------------------------------------+
 
 The parts talk to each other only through small interfaces (header files). The shared data types (`Date`, `DateTime`, `LuxSample`) are in `LuxLogger.h`. Change these interfaces only after all three have agreed.
 
-### Data on the USB stick (planned)
+### Data on the USB stick
 
 - **Stick format:** FAT32 (FAT16 also works, exFAT does not).
 - **One file per day** in the root directory, named after the date: `YYYYMMDD.CSV`, e.g. `20261130.CSV`.
-- **One line per minute,** time and lux value with fixed width, e.g. `14:32,000523`. The files can be opened directly in Excel.
+- **One line per minute,** time and lux value with fixed width. The files open directly in Excel:
+
+```
+sep=,
+time,lux
+14:32,000523
+14:33,000530
+```
+
+- **Without a stick** the measurements wait in RAM for up to 4 hours and are written to the stick in the right order as soon as one is plugged in again (it may be a different stick). So the stick can be pulled out while the logger runs, e.g. to look at the data on a PC. Measurements still waiting in RAM are lost if the board is switched off.
 
 ## Getting started
 
@@ -74,7 +83,7 @@ Notes:
 | Part | State |
 |---|---|
 | A: Logging | Logger module that stores the measurements in RAM, tested with a simulated clock. |
-| B: USB stick | USB host and FAT file system are in place: the board detects and mounts the stick and writes a test file. Not yet tested on the board. Next: one CSV file per day. |
+| B: USB stick | Implementation finished on branch `saving_to_USB` (14 December), not merged yet: one CSV file per day, reading the days back for the display, measurements wait in RAM while no stick is plugged in, error handling (full stick, unusable stick, stick pulled out while writing). Writing and reading tested on the board; all cases also with 327 automatic checks in the MPLAB simulator. Details: [docs/storage.md](https://github.com/azibojunior/UbiSys-Lab-Luxlogger/blob/saving_to_USB/docs/storage.md) |
 | C: Display | Own MPLAB project for the display part. Converting the 1440 minute values of a day into 24 hourly bars is done; the screens are in progress. |
 
 Each part describes its details in its own branch. Please update your row when your part changes.
