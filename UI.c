@@ -1,8 +1,11 @@
 /* UI.c - user interface of the lux logger: display data by selecting days
  *
- * Integration branch: two screens with real data from all three parts:
+ * Integration branch: four screens with real data from all three parts:
  * Mehmet's logger (from GitHub) and Lopez's code that saves every value to the
- * USB stick. Same interface as UI.h of the team project (UI_Init, UI_Update).
+ * USB stick and reads the saved days back. Same interface as UI.h of the team
+ * project (UI_Init, UI_Update). RIGHT goes one screen further, LEFT goes back:
+ *
+ *     LIVE  <->  GRAPH (today)  <->  DAYS on the stick  <->  DAY (one graph)
  *
  * LIVE (start screen)                                     RIGHT -> GRAPH
  *   row 0  2026-01-01   00:40:23    date and time (Clock.c, Lopez's stub)
@@ -16,12 +19,28 @@
  *                                   or what is wrong with the stick
  *   row 7  Stack  3456   R:graph    free stack (StackCheck.c) and the pad to press
  *
- * GRAPH: today's light per hour, from Mehmet's log         LEFT -> LIVE
+ * GRAPH: today's light per hour, from Mehmet's log  LEFT -> LIVE, RIGHT -> DAYS
  *   row 0     Today 01.12. max  812
  *   rows 1-6  24 bars, one per hour: the average of that hour (DayData.c);
  *             a small dot = no value in that hour (yet)
  *   row 7     0    6    12   18   h
  *   The graph is drawn again when the logger adds an entry (once a minute).
+ *
+ * DAYS: the days that have a file on the stick (Lopez's Storage_ListDays())
+ *   row 0     Days on the stick   6
+ *   rows 1-5  > 2026-01-01  today   the arrow marks the chosen day, UP/DOWN
+ *                                   move it; the list scrolls after 5 days
+ *   row 6     UP/DOWN: choose day
+ *   row 7     RIGHT:open LEFT:back  RIGHT (or CENTER) opens the chosen day
+ *   The newest day is chosen first. The list is read again when the stick is
+ *   plugged in or pulled out.
+ *
+ * DAY: the graph of the chosen day, from its file on the stick   LEFT -> DAYS
+ *   row 0     2025-01-01 max 56380
+ *   rows 1-7  the same 24 bars and hour labels as GRAPH
+ *   Lopez's Storage_ReadDay() hands over the values of the file one at a
+ *   time. They go straight into 24 sums (DaySums, 144 bytes), so no buffer
+ *   for 1440 values (2880 bytes) is needed.
  *
  * A pad counts after 3 passes touched in a row, and again only after it was
  * free for 3 passes (Pressed()). Every part of the LIVE screen is drawn again
@@ -58,6 +77,11 @@
 // the screens
 #define SCREEN_LIVE   0
 #define SCREEN_GRAPH  1
+#define SCREEN_DAYS   2
+#define SCREEN_DAY    3
+
+#define MAX_DAYS    15      // the DAYS list keeps the newest 15 days of the stick
+#define LIST_ROWS   5       // the DAYS list shows 5 days at a time (rows 1-5)
 
 #define LED_LEVEL   40      // 0..255, kept low so the LED does not dazzle
 #define BAR_TOP     17      // top pixel row of the light bar (inside text row 2)
@@ -86,10 +110,18 @@ static uint8_t     usbKnown    = 0;         // 0 = the stick state was not read 
 static uint8_t     usbShown    = 0;         // 0 = the stick rows are not drawn yet
 static uint16_t    shownStack  = 0xFFFF;    // the free stack on the screen
 
-// the GRAPH screen
+// the GRAPH screen (the DAY screen uses hourly[] and maxValue too: only one
+// graph is on the display at a time)
 static uint16_t    hourly[24];              // average light of every hour, LUX_NONE = no value
 static uint16_t    maxValue = 0;            // the largest of the 24 values
 static uint16_t    todayCount = 0;          // how many log entries are from today
+
+// the DAYS screen
+static Date        days[MAX_DAYS];          // the days that have a file on the stick, oldest first
+static uint8_t     dayCount    = 0;         // how many days are in days[]
+static uint8_t     daySelected = 0;         // the chosen day (index in days[])
+static uint8_t     listTop     = 0;         // the day shown in the first row of the list
+static StorageState listState;              // the stick state when the list was read
 
 /* ---------------------------------------------------------- touch pads -- */
 
@@ -415,22 +447,12 @@ static void LoadToday(void)
     RememberNewest();          // the graph is drawn again only for a newer entry
 }
 
-static void DrawGraph(void)
+// Draws the 24 bars of hourly[] and the hour labels under them.
+// Used by both graphs: GRAPH (today) and DAY (a day from the stick).
+static void DrawBars(void)
 {
-    char line[32];
-    DateTime now;
     uint8_t hour;
 
-    Clock_Now(&now);
-    SetColor(BLACK);
-    ClearDevice();
-    sprintf(line, "%s %02u.%02u. max %4u", TEST_DAY_DATA ? "TEST " : "Today",
-            now.date.day, now.date.month, maxValue);
-    Text_PrintLine(0, line);
-
-    if (todayCount == 0) {
-        Text_PrintLine(3, "No values today yet");
-    }
     // 24 bars of 4 pixels with a 1 pixel gap; the bottom of every bar is pixel row 55
     for (hour = 0; hour < 24; hour++) {
         if (hourly[hour] == LUX_NONE) {
@@ -442,11 +464,131 @@ static void DrawGraph(void)
     Text_PrintLine(7, "0    6    12   18   h");  // hour labels under the bars
 }
 
+static void DrawGraph(void)
+{
+    char line[32];
+    DateTime now;
+
+    Clock_Now(&now);
+    SetColor(BLACK);
+    ClearDevice();
+    sprintf(line, "%s %02u.%02u. max %4u", TEST_DAY_DATA ? "TEST " : "Today",
+            now.date.day, now.date.month, maxValue);
+    Text_PrintLine(0, line);
+
+    if (todayCount == 0) {
+        Text_PrintLine(3, "No values today yet");
+    }
+    DrawBars();
+}
+
 static void ShowGraph(void)
 {
     screen = SCREEN_GRAPH;
     LoadToday();
     DrawGraph();
+}
+
+/* ------------------------------------------------- DAYS and DAY screens -- */
+
+// 1 if a and b are the same date.
+static uint8_t SameDate(const Date *a, const Date *b)
+{
+    return a->year == b->year && a->month == b->month && a->day == b->day;
+}
+
+// Draws the list of days: 5 at a time, the arrow marks the chosen day.
+static void DrawDays(void)
+{
+    char line[32];
+    DateTime now;
+    uint8_t row;
+    uint8_t i;
+
+    // the 5 rows are a window on the list: it moves only when the arrow
+    // would leave it
+    if (daySelected < listTop) {
+        listTop = daySelected;
+    } else if (daySelected >= listTop + LIST_ROWS) {
+        listTop = daySelected - LIST_ROWS + 1;
+    }
+
+    Clock_Now(&now);
+    SetColor(BLACK);
+    ClearDevice();
+    sprintf(line, "Days on the stick %3u", dayCount);
+    Text_PrintLine(0, line);
+
+    if (dayCount == 0) {
+        if (listState == STORAGE_NO_STICK) {
+            Text_PrintLine(2, "No USB stick");
+        } else if (listState == STORAGE_ERROR) {
+            Text_PrintLine(2, "Stick not readable");
+        } else {
+            Text_PrintLine(2, "No days found");
+        }
+    }
+    for (row = 0; row < LIST_ROWS && listTop + row < dayCount; row++) {
+        i = listTop + row;
+        sprintf(line, "%c %04u-%02u-%02u%s", (i == daySelected) ? '>' : ' ',
+                days[i].year, days[i].month, days[i].day,
+                SameDate(&days[i], &now.date) ? "  today" : "");
+        Text_PrintLine(1 + row, line);
+    }
+    Text_PrintLine(6, "UP/DOWN: choose day");
+    Text_PrintLine(7, "RIGHT:open LEFT:back");
+}
+
+// Reads the list of days from the stick (Lopez's Storage_ListDays()) and
+// chooses the newest day: the last one, because the list is oldest first.
+static void ShowDays(void)
+{
+    screen = SCREEN_DAYS;
+    dayCount = Storage_ListDays(days, MAX_DAYS);
+    listState = Storage_GetState();
+    listTop = 0;
+    daySelected = 0;
+    if (dayCount > 0) {
+        daySelected = dayCount - 1;
+    }
+    DrawDays();
+}
+
+// Lopez's Storage_ReadDay() calls this once for every value in the file of
+// the day. context is the pointer given to Storage_ReadDay(): here the 24 sums.
+static void AddValue(uint8_t hour, uint8_t minute, uint16_t lux, void *context)
+{
+    (void)minute;                    // the minute is not needed for hourly averages
+    DayData_Add((DaySums *)context, hour, lux);
+}
+
+// Reads the chosen day from the stick and draws its 24 hourly averages.
+static void ShowDay(void)
+{
+    DaySums sums;                    // 144 bytes on the stack, only while reading
+    uint16_t samples = 0;            // how many values the file of the day has
+    uint8_t ok;
+    char line[32];
+    Date d = days[daySelected];
+
+    screen = SCREEN_DAY;
+    DayData_Clear(&sums);
+    ok = Storage_ReadDay(d, AddValue, &sums, &samples);
+    DayData_Averages(&sums, hourly);
+    maxValue = DayData_Max(hourly);
+
+    SetColor(BLACK);
+    ClearDevice();
+    if (ok) {
+        sprintf(line, "%04u-%02u-%02u max %5u", d.year, d.month, d.day, maxValue);
+    } else {
+        sprintf(line, "%04u-%02u-%02u read error", d.year, d.month, d.day);
+    }
+    Text_PrintLine(0, line);
+    if (samples == 0) {
+        Text_PrintLine(3, "No values on this day");
+    }
+    DrawBars();
 }
 
 /* -------------------------------------------------------------- public -- */
@@ -469,8 +611,11 @@ void UI_Init(void)
 void UI_Update(void)
 {
     StorageInfo usb;
-    uint8_t right = Pressed(RIGHT);
-    uint8_t left = Pressed(LEFT);
+    uint8_t right  = Pressed(RIGHT);    // every pad is checked in every pass,
+    uint8_t left   = Pressed(LEFT);     // so each one keeps its own counters
+    uint8_t up     = Pressed(UP);
+    uint8_t down   = Pressed(DOWN);
+    uint8_t center = Pressed(CENTER);
 
     // the USB stick: the LED shows its state on every screen
     Storage_GetInfo(&usb);
@@ -487,11 +632,32 @@ void UI_Update(void)
         } else {
             UpdateLive();
         }
-    } else {
+    } else if (screen == SCREEN_GRAPH) {
         if (left) {
             ShowLive();
+        } else if (right) {
+            ShowDays();                 // reads the list of days from the stick
         } else if (LogChanged()) {
             ShowGraph();                // a new entry: the current hour changed
+        }
+    } else if (screen == SCREEN_DAYS) {
+        if (left) {
+            ShowGraph();
+        } else if ((right || center) && dayCount > 0) {
+            ShowDay();                  // reads the chosen day from the stick
+        } else if (up && daySelected > 0) {
+            daySelected--;              // one day older
+            DrawDays();
+        } else if (down && daySelected + 1 < dayCount) {
+            daySelected++;              // one day newer
+            DrawDays();
+        } else if (usb.state != listState) {
+            ShowDays();                 // stick plugged in or pulled out: read the list again
+        }
+    } else {                            // SCREEN_DAY
+        if (left) {
+            screen = SCREEN_DAYS;       // back to the list, the same day is still chosen
+            DrawDays();
         }
     }
 }
