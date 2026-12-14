@@ -1,8 +1,11 @@
 #include "PIC24FStarter.h"
-#include "logger.h"
 #include "SH1101A.h"
 #include "lux.h"
+#include "logger.h"
 #include <xc.h>
+
+// Approximate number of main loop passes per log entry
+#define LOG_EVERY_LOOPS 100
 
 // Raw ADC reading updated by ReadCTMU() from the TSL250R light sensor channel
 extern uint16_t _potADC;
@@ -13,12 +16,14 @@ static const uint8_t s_d3x5[10][5] = {
     {7,4,7,1,7},{7,4,7,5,7},{7,1,1,1,1},{7,5,7,5,7},{7,5,7,1,7}
 };
 
-// Returns a 5-row bitmap pattern for supported ASCII characters in the "LUX:" label
+// Returns a 5-row bitmap pattern for characters used in "LUX:" and "LOG:" labels
 static uint8_t Glyph(char ch, uint8_t r) {
     switch (ch) {
         case 'L': return (const uint8_t[]){4,4,4,4,7}[r];
         case 'U': return (const uint8_t[]){5,5,5,5,7}[r];
         case 'X': return (const uint8_t[]){5,5,2,5,5}[r];
+        case 'O': return (const uint8_t[]){7,5,5,5,7}[r];
+        case 'G': return (const uint8_t[]){7,4,5,5,7}[r];
         case ':': return (const uint8_t[]){0,2,0,2,0}[r];
         default:  return 0;
     }
@@ -55,18 +60,26 @@ static void Num4(int16_t x, int16_t y, uint16_t v) {
 }
 
 int main(void) {
-    // Initialize MCU clock, CTMU/ADC acquisition, and SH1101A OLED display
+    // Initialize MCU clock, CTMU/ADC acquisition, SH1101A OLED display, and RAM logger
     INIT_CLOCK();
     CTMUInit();
     ResetDevice();
     Rect(0, 0, 128, 64, BLACK);
+    Logger_Init();
 
-    // Draw static "LUX:" label on the OLED
-    Text2x(4, 24, "LUX:");
+    // Draw static labels on the OLED: LUX readout in the middle, LOG counter below
+    Text2x(4, 20, "LUX:");
+    Text2x(4, 44, "LOG:");
 
     // Track previous rendered values to avoid unnecessary OLED redraws
     uint16_t oldLux = 9999;
     uint8_t  oldSat = 255;
+    uint16_t oldLog = 9999;
+
+    // Loop counter and simulated timestamp for periodic RAM logging
+    uint16_t logCounter = 0;
+    uint8_t  day = 14, month = 12;
+    uint8_t  hour = 0, minute = 0;
 
     while (1) {
         // Average 8 ADC samples to reduce measurement noise
@@ -87,15 +100,40 @@ int main(void) {
         // Check whether the TSL250R output has reached the saturation threshold
         uint8_t sat = IrradianceSaturated(adc);
 
-        // Update OLED only when the rounded Lux value or saturation state changes
+        // Add one log entry every LOG_EVERY_LOOPS cycles and advance timestamp by 1 minute
+        logCounter++;
+        if (logCounter >= LOG_EVERY_LOOPS) {
+            logCounter = 0;
+            Logger_AddEntry(day, month, hour, minute, luxInt);
+
+            minute++;
+            if (minute >= 60) {
+                minute = 0;
+                hour++;
+                if (hour >= 24) {
+                    hour = 0;
+                }
+            }
+        }
+
+        // Update LUX value and saturation indicator when either changes
         if (luxInt != oldLux || sat != oldSat) {
             oldLux = luxInt;
             oldSat = sat;
-            Num4(40, 24, luxInt);
-            Rect(104, 24, 14, 10, sat ? WHITE : BLACK);
+            Num4(40, 20, luxInt);
+            Rect(104, 20, 14, 10, sat ? WHITE : BLACK);
+        }
+
+        // Update 4-digit LOG entry count when a new entry is stored
+        uint16_t logCount = Logger_GetCount();
+        if (logCount > 9999) logCount = 9999;
+        if (logCount != oldLog) {
+            oldLog = logCount;
+            Num4(40, 44, logCount);
         }
 
         // Delay loop between measurement cycles
         for (volatile uint32_t d = 0; d < 80000; d++) {}
     }
+    
 }
