@@ -47,4 +47,26 @@ void    LuxCsv_FileName(const Date *d, char name[LUXCSV_FILE_NAME_SIZE]);
 // without '\0' (always LUXCSV_LINE_LENGTH).
 uint8_t LuxCsv_FormatLine(const LuxSample *s, char line[LUXCSV_LINE_LENGTH + 1]);
 
+// --- Reading ---------------------------------------------------------------
+
+#define LUXCSV_DATA_LENGTH      12      // "HH:MM,NNNNNN" without the line break
+#define LUXCSV_FILE_PATTERN     "????????.CSV"  // for the file search, 8 characters + .CSV
+
+// Turns a file name like "20261130.CSV" into its date. The extension may be
+// upper or lower case. Returns false for every other name (e.g. "NOTES.CSV",
+// "2026113.CSV") and for impossible dates (e.g. "20261340.CSV").
+bool    LuxCsv_ParseFileName(const char *name, Date *d);
+
+// Reads one data line WITHOUT its line break, e.g. "14:32,000523", given as
+// pointer + length (no '\0' needed). Returns false for every line that is not
+// exactly "HH:MM,NNNNNN" with a valid time: header lines, lines that were cut
+// off, text from other programs. The strict fixed width is what makes a
+// cut-off number recognisable ("14:32,0005" must not be read as 5).
+// A value above LUX_MAX is returned as LUX_MAX.
+bool    LuxCsv_ParseLine(const char *line, uint8_t length,
+                         uint8_t *hour, uint8_t *minute, uint16_t *lux);
+
+// Compares two dates: negative if a is before b, 0 if equal, positive if after.
+int8_t  LuxCsv_CompareDates(const Date *a, const Date *b);
+
 #endif // LUXCSV_H
