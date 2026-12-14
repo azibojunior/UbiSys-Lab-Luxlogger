@@ -1,142 +1,101 @@
-/* Author: kvl@eti.uni-siegen.de
- * Created on July 25, 2025, 11:18 AM
- *
- * Test of the lux module (lux.h / lux.c) and the logger module
- * (logger.h / logger.c) on the starter project.
- *
- * The circle demo of the course was removed. delay() is from the course.
- * The test uses only the drivers of the starter project, no other module.
- *
- * What the test does:
- *   - the light sensor value (_potADC) is converted to lux with AdcToLux()
- *   - every LOG_EVERY loop passes one entry (fake date and time, lux value)
- *     is stored with Logger_AddEntry() and read back with Logger_GetEntry()
- *
- * What to see on the OLED (rows in pixels from the top):
- *   row 0       line = number of stored entries (1 pixel per entry)
- *   rows 6-9    bar  = current lux value (full width = BAR_FULL_LUX)
- *   rows 12-13  line = shown only while the sensor is saturated
- *   rows 16-19  block at the left = last entry was read back correctly
- *
- * Test steps:
- *   1. cover the sensor: the bar gets very short
- *   2. add light: the bar grows, the saturation line appears at the ceiling
- *   3. wait: the line on row 0 grows with every new entry
- */
-
 #include "PIC24FStarter.h"
 #include "logger.h"
+#include "SH1101A.h"
 #include "lux.h"
+#include <xc.h>
 
-extern uint16_t _potADC;        // sensor value, updated by ReadCTMU() in TouchSense.c
+// Raw ADC reading updated by ReadCTMU() from the TSL250R light sensor channel
+extern uint16_t _potADC;
 
-#define LOG_EVERY    20         // loop passes between two log entries
-#define BAR_FULL_LUX 700        // lux value that fills the whole bar
-                                // (set it to the highest lux value of the calibration)
+// 3x5 bitmap font table for decimal digits '0' through '9'
+static const uint8_t s_d3x5[10][5] = {
+    {7,5,5,5,7},{2,6,2,2,7},{7,1,7,4,7},{7,1,7,1,7},{5,5,7,1,1},
+    {7,4,7,1,7},{7,4,7,5,7},{7,1,1,1,1},{7,5,7,5,7},{7,5,7,1,7}
+};
 
-// Waits for the given number of milliseconds using Timer1.
-void delay(unsigned int milliseconds) {
-    T1CONbits.TCKPS = 0b11; // Prescale 1:256
-    PR1 = 47; TMR1 = 0;     // Reset timer counter
-    T1CONbits.TON = 1;      // Turn on Timer1
-    unsigned int count = 0;
-    while (count < milliseconds) {
-        while (!IFS0bits.T1IF); // Wait for Timer1 interrupt flag
-        IFS0bits.T1IF = 0;      // Clear Timer1 interrupt flag
-        count++;
+// Returns a 5-row bitmap pattern for supported ASCII characters in the "LUX:" label
+static uint8_t Glyph(char ch, uint8_t r) {
+    switch (ch) {
+        case 'L': return (const uint8_t[]){4,4,4,4,7}[r];
+        case 'U': return (const uint8_t[]){5,5,5,5,7}[r];
+        case 'X': return (const uint8_t[]){5,5,2,5,5}[r];
+        case ':': return (const uint8_t[]){0,2,0,2,0}[r];
+        default:  return 0;
     }
-    T1CONbits.TON = 0;      // Turn off Timer1
 }
 
-// Draws a horizontal line of the given length (0-128) from the left edge,
-// rows y to y + height - 1. Pixels from length to the right edge are erased.
-static void DrawBarLine(uint8_t y, uint8_t height, uint16_t length) {
-    for (uint16_t x = 0; x < DISP_HOR_RESOLUTION; x++) {
-        SetColor(x < length ? WHITE : BLACK);
-        for (uint8_t row = 0; row < height; row++) {
-            PutPixel(x, y + row);
-        }
+// Draws a filled rectangle at (x, y) with width w, height h, and color c (BLACK/WHITE)
+static void Rect(int16_t x, int16_t y, int16_t w, int16_t h, uint8_t c) {
+    SetColor(c);
+    for (int16_t dy = 0; dy < h; dy++)
+        for (int16_t dx = 0; dx < w; dx++) PutPixel(x + dx, y + dy);
+}
+
+// Clears a 6x10 cell and scales a 3x5 character/digit bitmap by 2x horizontally and vertically
+static void DrawRows(int16_t x, int16_t y, const uint8_t rows[5]) {
+    Rect(x, y, 6, 10, BLACK);
+    for (uint8_t r = 0; r < 5; r++)
+        for (uint8_t c = 0; c < 3; c++)
+            if ((rows[r] >> (2 - c)) & 1) Rect(x + c * 2, y + r * 2, 2, 2, WHITE);
+}
+
+// Renders a string starting at (x, y) using 8-pixel horizontal character spacing
+static void Text2x(int16_t x, int16_t y, const char *s) {
+    for (; *s; s++, x += 8) {
+        uint8_t rows[5];
+        for (uint8_t r = 0; r < 5; r++) rows[r] = Glyph(*s, r);
+        DrawRows(x, y, rows);
     }
+}
+
+// Draws a right-aligned 4-digit unsigned integer starting at (x, y)
+static void Num4(int16_t x, int16_t y, uint16_t v) {
+    for (int8_t i = 3; i >= 0; i--, v /= 10)
+        DrawRows(x + i * 8, y, s_d3x5[v % 10]);
 }
 
 int main(void) {
-
-    // ----- hardware initialisation -----
+    // Initialize MCU clock, CTMU/ADC acquisition, and SH1101A OLED display
     INIT_CLOCK();
     CTMUInit();
     ResetDevice();
-    SetColor(BLACK);                // clear with black
-    ClearDevice();
+    Rect(0, 0, 128, 64, BLACK);
 
-    Logger_Init();                  // empty log
+    // Draw static "LUX:" label on the OLED
+    Text2x(4, 24, "LUX:");
 
-    // ----- variables of the test -----
-    uint16_t logTimer = 0;          // loop passes since the last entry
-    uint8_t fakeDay = 22, fakeMonth = 11;    // fake date
-    uint8_t fakeHour = 12, fakeMinute = 0;   // fake clock, +10 minutes per entry
-    uint8_t readbackOk = 0;         // 1 = last entry was read back correctly
-
-    // values that are drawn on the screen (0xFFFF = nothing drawn yet)
-    uint16_t shownCount = 0xFFFF;
-    uint16_t shownBar   = 0xFFFF;
-    uint8_t  shownSat   = 0xFF;
-    uint8_t  shownOk    = 0xFF;
+    // Track previous rendered values to avoid unnecessary OLED redraws
+    uint16_t oldLux = 9999;
+    uint8_t  oldSat = 255;
 
     while (1) {
+        // Average 8 ADC samples to reduce measurement noise
+        uint32_t sum = 0;
+        for (uint8_t i = 0; i < 8; i++) {
+            ReadCTMU();
+            for (volatile uint32_t d = 0; d < 2000; d++) {}
+            sum += _potADC;
+        }
+        uint16_t adc = (uint16_t)(sum / 8);
 
-        ReadCTMU();                                   // updates _potADC
+        // Convert averaged ADC reading to rounded Lux clamped to [0, 9999]
+        float lx = AdcToLux(adc);
+        if (lx < 0) lx = 0;
+        if (lx > 9999) lx = 9999;
+        uint16_t luxInt = (uint16_t)(lx + 0.5);
 
-        uint16_t lux = AdcToLux(_potADC);             // sensor value in lux
-        uint8_t  saturated = LuxSaturated(_potADC);   // 1 = sensor at its ceiling
+        // Check whether the TSL250R output has reached the saturation threshold
+        uint8_t sat = IrradianceSaturated(adc);
 
-        // --- logging: add one entry every LOG_EVERY loop passes ---
-        logTimer++;
-        if (logTimer >= LOG_EVERY) {
-            logTimer = 0;
-
-            Logger_AddEntry(fakeDay, fakeMonth, fakeHour, fakeMinute, lux);
-
-            // read the newest entry back: it must be what was just stored
-            LogEntry last = Logger_GetEntry(Logger_GetCount() - 1);
-            readbackOk = (last.day == fakeDay && last.month == fakeMonth &&
-                          last.hour == fakeHour && last.minute == fakeMinute &&
-                          last.lux == lux) ? 1 : 0;
-
-            // the fake clock advances 10 minutes per entry
-            fakeMinute += 10;
-            if (fakeMinute >= 60) { fakeMinute = 0; fakeHour++; }
-            if (fakeHour >= 24)   { fakeHour = 0; }
+        // Update OLED only when the rounded Lux value or saturation state changes
+        if (luxInt != oldLux || sat != oldSat) {
+            oldLux = luxInt;
+            oldSat = sat;
+            Num4(40, 24, luxInt);
+            Rect(104, 24, 14, 10, sat ? WHITE : BLACK);
         }
 
-        // --- display: redraw each item only when its value changed ---
-
-        // row 0: number of stored entries (1 pixel per entry)
-        uint16_t count = Logger_GetCount();
-        if (count != shownCount) {
-            shownCount = count;
-            DrawBarLine(0, 1, count);
-        }
-
-        // rows 6-9: lux value as a bar (full width = BAR_FULL_LUX)
-        uint32_t barLen = ((uint32_t)lux * DISP_HOR_RESOLUTION) / BAR_FULL_LUX;
-        if (barLen > DISP_HOR_RESOLUTION) barLen = DISP_HOR_RESOLUTION;
-        if ((uint16_t)barLen != shownBar) {
-            shownBar = (uint16_t)barLen;
-            DrawBarLine(6, 4, shownBar);
-        }
-
-        // rows 12-13: full line while the sensor is saturated
-        if (saturated != shownSat) {
-            shownSat = saturated;
-            DrawBarLine(12, 2, saturated ? DISP_HOR_RESOLUTION : 0);
-        }
-
-        // rows 16-19: block at the left when the read-back of the log is correct
-        if (readbackOk != shownOk) {
-            shownOk = readbackOk;
-            DrawBarLine(16, 4, readbackOk ? 8 : 0);
-        }
-
-        delay(50);
+        // Delay loop between measurement cycles
+        for (volatile uint32_t d = 0; d < 80000; d++) {}
     }
 }
