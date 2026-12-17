@@ -22,7 +22,7 @@ The logger measures the light once per minute, saves the values on a USB stick a
   - potentiometer and RGB LED
   - USB-A socket for the USB stick (the board works as USB host)
   - on-board debugger (mini-USB, debugger side)
-- **Light sensor:** not on the board, connected externally (part A)
+  - TSL250R light sensor
 
 ## How the parts work together
 
