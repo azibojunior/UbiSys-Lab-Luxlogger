@@ -53,7 +53,7 @@ static void Text2x(int16_t x, int16_t y, const char *s) {
     }
 }
 
-// Draws a right-aligned 4-digit unsigned integer starting at (x, y)
+// Draws a 4-digit unsigned integer with leading zeros starting at (x, y)
 static void Num4(int16_t x, int16_t y, uint16_t v) {
     for (int8_t i = 3; i >= 0; i--, v /= 10)
         DrawRows(x + i * 8, y, s_d3x5[v % 10]);
@@ -100,7 +100,9 @@ int main(void) {
         // Check whether the TSL250R output has reached the saturation threshold
         uint8_t sat = IrradianceSaturated(adc);
 
-        // Add one log entry every LOG_EVERY_LOOPS cycles and advance timestamp by 1 minute
+        // Add one log entry every LOG_EVERY_LOOPS cycles.
+        // The time stamp is not real: minute counts up with every entry.
+        // A real clock (RTCC) will be added later.
         logCounter++;
         if (logCounter >= LOG_EVERY_LOOPS) {
             logCounter = 0;
