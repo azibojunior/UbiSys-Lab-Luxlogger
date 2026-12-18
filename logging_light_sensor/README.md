@@ -6,7 +6,7 @@ Part of the UbiSys Lab group project **Luxlogger** on the PIC24F Starter Kit 1.
 **Branch:** `logging_light_sensor`
 
 ## What it does
-- Reads an external TSL250R light sensor (average of 8 ADC samples)
+- Reads the TSL250R light sensor on the board (average of 8 ADC samples)
 - Converts the ADC value to approximate lux
 - Shows the value and a saturation indicator on the OLED display
 - Stores up to 200 entries in RAM (oldest entry is dropped first)
