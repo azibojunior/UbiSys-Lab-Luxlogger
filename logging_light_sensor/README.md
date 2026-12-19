@@ -44,9 +44,13 @@ Example: ADC 316, phone 147 lux: irradiance = 7.44 µW/cm², factor = 147 / 7.44
 | 479 | 146 | 12.9 | 228 |
 | 489 | 154 | 13.4 | 233 |
 
-The ADC values in the last five rows were calculated back from the lux values shown with factor 20.4.
+The ADC values in the last five rows were not read directly. They were calculated
+back from the lux values that the display showed with factor 20.4.
 
-20.2 was chosen to match the phone at about 120 to 150 lux. A fit over all ten points gives about 16, so at other light levels or light sources the difference can be large.
+The factors in the table are between about 13 and 22. All ten points together
+would give about 16. The code uses 20.2, because it matches the phone best at
+about 120 to 150 lux, which is normal room light. At other light levels or with
+other light sources, the difference can be large.
 
 ## To-Do
 - [x] Read the light sensor
