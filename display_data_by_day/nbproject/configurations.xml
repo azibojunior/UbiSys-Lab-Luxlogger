@@ -10,6 +10,17 @@
       <itemPath>RGBLeds.h</itemPath>
       <itemPath>TextDisplay.h</itemPath>
       <itemPath>Font5x7.h</itemPath>
+      <itemPath>LuxLogger.h</itemPath>
+      <itemPath>UI.h</itemPath>
+      <itemPath>UIDraw.h</itemPath>
+      <itemPath>DayData.h</itemPath>
+      <itemPath>StackCheck.h</itemPath>
+      <itemPath>Sensor.h</itemPath>
+      <itemPath>lux.h</itemPath>
+      <itemPath>logger.h</itemPath>
+      <itemPath>Clock.h</itemPath>
+      <itemPath>Storage.h</itemPath>
+      <itemPath>LuxCsv.h</itemPath>
     </logicalFolder>
     <logicalFolder name="ExternalFiles"
                    displayName="Important Files"
@@ -29,6 +40,15 @@
       <itemPath>RGBLeds.c</itemPath>
       <itemPath>TextDisplay.c</itemPath>
       <itemPath>Font5x7.c</itemPath>
+      <itemPath>UI.c</itemPath>
+      <itemPath>UIDraw.c</itemPath>
+      <itemPath>DayData.c</itemPath>
+      <itemPath>StackCheck.c</itemPath>
+      <itemPath>Sensor.c</itemPath>
+      <itemPath>lux.c</itemPath>
+      <itemPath>logger.c</itemPath>
+      <itemPath>Clock.c</itemPath>
+      <itemPath>StorageStub.c</itemPath>
     </logicalFolder>
   </logicalFolder>
   <projectmakefile>Makefile</projectmakefile>

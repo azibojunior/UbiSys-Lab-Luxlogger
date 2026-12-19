@@ -1,8 +1,15 @@
 /* LuxLogger.h - data types shared by all modules of the lux logger
  *
- * Same declarations as LuxLogger.h of the team project (branch saving_to_USB).
- * Keep them identical, so UI.c, DayData.c and UIDraw.c can be moved into the
- * team project without changes.
+ * Owner: whole team. Change only after agreeing with A, B and C, because every
+ * module depends on these types.
+ *
+ * Module overview (who owns what):
+ *   A  Sensor.c/h   light sensor -> lux value            (currently a STUB)
+ *   A  Clock.c/h    date and time                        (currently a STUB)
+ *   A  main.c       main loop, integration
+ *   B  Storage.c/h  USB stick: mount, write, read days
+ *   C  UI.c/h       OLED screens, touch input, LED       (currently a STUB)
+ *   -  TextDisplay.c/h, Font5x7.c/h  text output on the OLED (shared helper)
  *
  * Do NOT include PIC24FStarter.h anywhere except main.c: it contains the
  * #pragma config lines, which must appear in exactly one source file.

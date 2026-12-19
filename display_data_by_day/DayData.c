@@ -48,3 +48,35 @@ uint8_t DayData_BarHeight(uint16_t value, uint16_t maxValue, uint8_t maxHeight)
     }
     return 2 + (uint32_t)value * (maxHeight - 2) / maxValue;
 }
+
+void DayData_Clear(DaySums *sums)
+{
+    uint8_t hour;
+
+    for (hour = 0; hour < 24; hour++) {
+        sums->sum[hour] = 0;
+        sums->count[hour] = 0;
+    }
+}
+
+void DayData_Add(DaySums *sums, uint8_t hour, uint16_t value)
+{
+    if (hour >= 24 || value == LUX_NONE) {
+        return;                      // wrong hour or no measurement: skip it
+    }
+    sums->sum[hour] = sums->sum[hour] + value;
+    sums->count[hour]++;
+}
+
+void DayData_Averages(const DaySums *sums, uint16_t hourly[24])
+{
+    uint8_t hour;
+
+    for (hour = 0; hour < 24; hour++) {
+        if (sums->count[hour] > 0) {
+            hourly[hour] = sums->sum[hour] / sums->count[hour];
+        } else {
+            hourly[hour] = LUX_NONE;     // no measurement in the whole hour
+        }
+    }
+}
