@@ -2,7 +2,8 @@
 
 Part of the UbiSys Lab group project **Luxlogger** on the PIC24F Starter Kit 1.
 
-**Responsible:** Mehmet
+**Responsible:** Mehmet Sezgin
+
 **Branch:** `logging_light_sensor`
 
 ## What it does
@@ -26,7 +27,7 @@ Part of the UbiSys Lab group project **Luxlogger** on the PIC24F Starter Kit 1.
 
 The factor 20.2 was chosen by comparison with a phone lux meter app. The upper limit is about 330 lux (sensor saturation). Values are approximate: in tests the difference to the phone reached about 56 %.
 
-## Calibration: how we got 20.2
+## Calibration: where the factor 20.2 comes from
 For each measurement: factor = phone lux / irradiance, with irradiance = ADC × 3300 / 1023 / 137.
 
 Example: ADC 316, phone 147 lux: irradiance = 7.44 µW/cm², factor = 147 / 7.44 = 19.8
