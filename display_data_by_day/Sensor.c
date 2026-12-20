@@ -5,9 +5,10 @@
  * light sensor (TSL250R) change this value. 10-bit ADC: 0..1023, higher = brighter.
  *
  * Sensor_ReadLux() converts it with Mehmet's AdcToLux() (lux.c/h from the
- * branch logging_light_sensor, 14 Dec): ADC value -> millivolts, minus the
- * dark voltage of the sensor, divided by its responsivity = irradiance in
- * uW/cm^2, times LUX_FACTOR = lux. AdcToLux() returns a float; the logger and
+ * branch logging_light_sensor, calibrated on 17 Dec): ADC value -> millivolts,
+ * minus the dark voltage of the sensor (VD_MV, 0 since the calibration),
+ * divided by its responsivity = irradiance in uW/cm^2, times LUX_FACTOR (20.2)
+ * = lux. AdcToLux() returns a float; the logger and
  * the stick store whole lux, so it is rounded here, as in Mehmet's main.c.
  * Every other file only calls Sensor_ReadLux() and Sensor_MaxLux().
  */
@@ -39,5 +40,5 @@ uint16_t Sensor_ReadLux(void)
 
 uint16_t Sensor_MaxLux(void)
 {
-    return RoundLux(AdcToLux(ADC_SAT));     // at the ceiling of the sensor: about 306 lux
+    return RoundLux(AdcToLux(ADC_SAT));     // at the ceiling of the sensor (ADC_SAT)
 }

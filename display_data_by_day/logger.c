@@ -1,9 +1,9 @@
 /* logger.c
  *
- * RAM log buffer for the PIC24 Lux Logger .
+ * RAM log buffer for the PIC24F Lux Logger.
  *
  * The log is a simple list in time order: index 0 is the oldest entry.
- * Note: the log is kept in RAM, so it is lost when the board is reset or unplugged.
+ * The log is kept in RAM, so it is lost when the board is reset or unplugged.
  */
 
 #include "logger.h"
@@ -16,7 +16,7 @@ void Logger_Init(void) {
     count = 0;
 }
 
-// Appends a new entry (date, time and light sensor value) at the end of the log.
+// Appends a new entry (date, time and lux value) at the end of the log.
 void Logger_AddEntry(uint8_t day, uint8_t month,
                      uint8_t hour, uint8_t minute, uint16_t lux) {
 
@@ -30,7 +30,7 @@ void Logger_AddEntry(uint8_t day, uint8_t month,
     }
 
     // Store the new data in the first free slot.
-    // "lux" is the raw ADC value of the light sensor (0-1023), not real lux.
+    // "lux" is the converted, approximate lux value.
     entries[count].day    = day;
     entries[count].month  = month;
     entries[count].hour   = hour;

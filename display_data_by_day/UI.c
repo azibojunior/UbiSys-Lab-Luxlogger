@@ -602,7 +602,7 @@ void UI_Init(void)
         touchCount[i] = 0;
         freeCount[i] = 0;
     }
-    luxFull = Sensor_MaxLux();          // Mehmet's formula at ADC_SAT: about 306 lux
+    luxFull = Sensor_MaxLux();          // Mehmet's formula at ADC_SAT: the ceiling of the sensor
     if (luxFull == 0) {
         luxFull = 1;                    // never divide by 0
     }
