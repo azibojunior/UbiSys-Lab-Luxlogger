@@ -1,13 +1,12 @@
-/* UI.h - screens, touch input and status LED (part C)
+/* UI.h - screens, touch pads and status LED: display data by selecting days
  *
- * >>> STUB <<<  Placeholder written by part B. It shows a plain status screen
- * (USB state, test-write counter, fake lux value, stub time) and sets the RGB
- * LED (green = stick ready, red = stick error, off = no stick), so the USB
- * code can be tested without breakpoints. Part C replaces UI.c with the real
- * user interface (day selection, graph, touch handling) and may change this
- * interface after agreeing with A (who calls it from main.c).
- *
- * Touch buttons are not used by the stub.
+ * My part (Azibo). The interface was agreed in the team: Lopez wrote the first
+ * version of this file together with a stub UI.c, so that his USB code could
+ * be tested, and my UI.c replaces that stub. main.c calls:
+ *   UI_Init()    once, after ResetDevice() (the OLED is ready)
+ *   UI_Update()  in every pass of the main loop: reads the touch pads, sets
+ *                the LED and draws only what has changed
+ * The four screens LIVE, GRAPH, DAYS and DAY are described at the top of UI.c.
  */
 #ifndef UI_H
 #define UI_H

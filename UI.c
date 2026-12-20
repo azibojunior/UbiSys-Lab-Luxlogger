@@ -9,8 +9,8 @@
  *
  * LIVE (start screen)                                     RIGHT -> GRAPH
  *   row 0  2026-01-01   00:40:23    date and time (Clock.c, Lopez's stub)
- *   row 1  Light now   512          light value now, raw 0..1023 (Sensor.c)
- *   row 2  ###########......        the same value as a bar
+ *   row 1  Light now   214          light value now in lux (Sensor.c)
+ *   row 2  ###########......        the same value as a bar: full = Sensor_MaxLux()
  *   row 3  Logged       42          entries in Mehmet's log (logger.c)
  *   row 4  Last 18:04   498         the newest log entry: time and value
  *   row 5  USB  20261202.CSV        the file of the last saved value (Lopez's
@@ -86,7 +86,7 @@
 #define LED_LEVEL   40      // 0..255, kept low so the LED does not dazzle
 #define BAR_TOP     17      // top pixel row of the light bar (inside text row 2)
 #define BAR_HEIGHT  6       // the light bar is 6 pixels high
-#define BAR_WIDTH   126     // light 1023 = a light bar of 126 pixels
+#define BAR_WIDTH   126     // a full light bar is 126 pixels wide
 #define LIGHT_STEP  3       // draw the light again only if it changed by 3 or more
 
 // fileioError values (lib/mla_fileio/inc/fileio.h) that mean "this stick has
@@ -109,6 +109,7 @@ static StorageInfo shownUsb;                // the stick state known to the scre
 static uint8_t     usbKnown    = 0;         // 0 = the stick state was not read yet
 static uint8_t     usbShown    = 0;         // 0 = the stick rows are not drawn yet
 static uint16_t    shownStack  = 0xFFFF;    // the free stack on the screen
+static uint16_t    luxFull     = 1;         // the light of a full bar: the ceiling of the sensor
 
 // the GRAPH screen (the DAY screen uses hourly[] and maxValue too: only one
 // graph is on the display at a time)
@@ -308,10 +309,10 @@ static void DrawLight(uint16_t light)
 
     sprintf(line, "Light now  %4u", light);
     Text_PrintLine(1, line);
-    if (light > 1023) {
-        light = 1023;                    // raw values never go higher
+    if (light > luxFull) {
+        light = luxFull;                 // brighter than the sensor's ceiling: a full bar
     }
-    DrawLightBar((uint32_t)light * BAR_WIDTH / 1023);
+    DrawLightBar((uint32_t)light * BAR_WIDTH / luxFull);
 }
 
 static void DrawLog(void)
@@ -600,6 +601,10 @@ void UI_Init(void)
     for (i = 0; i < 5; i++) {
         touchCount[i] = 0;
         freeCount[i] = 0;
+    }
+    luxFull = Sensor_MaxLux();          // Mehmet's formula at ADC_SAT: the ceiling of the sensor
+    if (luxFull == 0) {
+        luxFull = 1;                    // never divide by 0
     }
 #if TEST_DAY_DATA
     FillTestDay();

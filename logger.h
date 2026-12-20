@@ -1,7 +1,6 @@
 /* logger.h
  *
- * Log storage for the PIC24F Lux Logger 
- 
+ * Log storage for the PIC24F Lux Logger
  */
 
 #ifndef LOGGER_H
@@ -13,14 +12,13 @@
 // When the log is full, the oldest entry is dropped for every new one.
 #define LOGGER_MAX_ENTRIES 200
 
-// One log entry: a timestamp and the light sensor value.
+// One log entry: a timestamp and the measured light level.
 typedef struct {
     uint8_t  day;      // day of month, 1-31
     uint8_t  month;    // month, 1-12
     uint8_t  hour;     // hour, 0-23 (24 hour clock)
     uint8_t  minute;   // minute, 0-59
-    uint16_t lux;      // light sensor value as read by the ADC, 0-1023
-                       // (raw value: higher = brighter, NOT converted to real lux)
+    uint16_t lux;      // approximate illuminance in lux (converted from the ADC value)
 } LogEntry;
 
 // Empties the log. Call once at start-up (part A).
@@ -38,8 +36,7 @@ uint16_t Logger_GetCount(void);
 // Returns the entry at the given index (used by parts B and C).
 // Entries are in time order: index 0 is the oldest entry, and
 // index Logger_GetCount() - 1 is the newest.
-// The index must be smaller than Logger_GetCount(), otherwise the result
-// is not valid.
+// If the index is out of range, an empty entry (all zeros) is returned.
 LogEntry Logger_GetEntry(uint16_t index);
 
 #endif

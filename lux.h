@@ -1,20 +1,9 @@
-/* lux.h
- *
- * Conversion of the ADC value of the light sensor (TSL250R) to lux.
- *
- * The sensor output voltage is proportional to the light power on the sensor.
- * Lux depends on the colour of the light as well (the eye reacts differently
- * from the sensor), so the factor cannot be calculated from the datasheet.
- * It has to be found with a calibration against a reference lux meter:
- *
- *   1. Keep LUX_MUL and LUX_DIV at 1. The value shown by the board is then
- *      (ADC value - ADC_DARK).
- *   2. Measure the same light with the board and with the lux meter at 8 to 10
- *      different brightness levels. Use the same kind of light and the same
- *      diffuser (if any) for all of them. Do not use values near ADC_SAT.
- *   3. Divide lux by the board value for every measurement and take the average.
- *      Write the result as a fraction, for example 0.8 = 4 / 5.
- *   4. Enter the fraction in LUX_MUL (numerator) and LUX_DIV (denominator).
+/*
+ * Irradiance calculation (TSL250R + 10-bit ADC at 3.3 V):
+ * 1. V_out_mV = (adc * ADC_VREF_MV) / ADC_MAX
+ * 2. V_net_mV = V_out_mV - VD_MV
+ * 3. Irradiance (uW/cm^2) = V_net_mV / TSL_RESP
+ * Lux is approximated as Irradiance * LUX_FACTOR.
  */
 
 #ifndef LUX_H
@@ -22,25 +11,25 @@
 
 #include <stdint.h>
 
-// ADC reading in the dark (dark voltage of the sensor, about 10 mV).
-#define ADC_DARK  3
+// ADC limits
+#define ADC_DARK     0          // Measured reading with the sensor covered
+#define ADC_SAT      694        // Highest reading observed (output saturates)
 
-// At this ADC value or above the sensor output is at its ceiling (about 2.2 V
-// at a 3.3 V supply), so the real light is at least as bright as shown.
-#define ADC_SAT   690
+// ADC configuration
+#define ADC_MAX      1023       // Full-scale count of the 10-bit ADC
+#define ADC_VREF_MV  3300       // ADC reference voltage in mV
 
-// Calibration factor: lux = (adc - ADC_DARK) * LUX_MUL / LUX_DIV
-// PLACEHOLDER: with 1 and 1 the result is NOT lux yet. Replace both values
-// with the factor from the calibration.
-#define LUX_MUL   1
-#define LUX_DIV   1
+// Dark offset in mV, derived from ADC_DARK
+#define VD_MV        ((uint32_t)ADC_DARK * ADC_VREF_MV / ADC_MAX)
 
-// Converts the raw ADC value (0-1023) of the light sensor to lux.
-// Values at or below ADC_DARK give 0.
-uint16_t AdcToLux(uint16_t adc);
+// TSL250R typical responsivity at 635 nm: 137 mV / (uW/cm^2)
+#define TSL_RESP     137
 
-// Returns 1 if the sensor is saturated (the lux value is then not reliable),
-// otherwise 0.
-uint8_t  LuxSaturated(uint16_t adc);
+// Empirical factor, calibrated against a phone lux meter app
+#define LUX_FACTOR   20.2f
+
+uint32_t AdcToIrradiance(uint16_t adc);
+float AdcToLux(uint16_t adc);
+uint8_t IrradianceSaturated(uint16_t adc);
 
 #endif
